@@ -3,13 +3,15 @@
 from dataclasses import dataclass
 from datetime import datetime
 
+from .const import DEFAULTS
+
 ACTIVE_MODES = ("manual", "automatic")
 MIN_CONTROL_PAUSE = 60
 MAX_CONTROL_RUN = 600
 FEEDBACK_TIMEOUT = 20
 TARGET_HOLD_SECONDS = 8
 RESTART_MARGIN = 0.3
-OUTLET_TOLERANCE = 5
+RETURN_SETPOINT_MARGIN = 5
 RETURN_APPROACH = 3
 INITIAL_LEAD = 120
 
@@ -48,8 +50,12 @@ def comfort_target(reading, config):
         return target_temperature(config)
     if reading.dhw_setpoint is None or reading.outlet is None:
         return None
-    return round(min(config["return_target"], reading.dhw_setpoint - OUTLET_TOLERANCE,
+    return round(min(config["return_target"], reading.dhw_setpoint - RETURN_SETPOINT_MARGIN,
                      reading.outlet - RETURN_APPROACH), 1)
+
+
+def supplementary_outlet_minimum(config, setpoint):
+    return setpoint - config.get("outlet_tolerance", DEFAULTS["outlet_tolerance"])
 
 
 def temperature_advice(config, reading):
@@ -57,7 +63,7 @@ def temperature_advice(config, reading):
     if config.get("use_dhw_setpoint"):
         if setpoint is None:
             return "Warmwasser-Sollwert fehlt"
-        minimum = setpoint - OUTLET_TOLERANCE
+        minimum = supplementary_outlet_minimum(config, setpoint)
         target = comfort_target(reading, config)
         detail = f" · Rücklaufziel {target:g} °C" if target is not None else ""
         return f"WW-Soll {setpoint:g} °C · Zusatzstart ab {minimum:g} °C{detail}"
@@ -78,7 +84,7 @@ def supply_block(reading, config, *, running=False):
     if config.get("use_dhw_setpoint"):
         if reading.dhw_setpoint is None:
             return "Warmwasser-Sollwert fehlt"
-        minimum = reading.dhw_setpoint - OUTLET_TOLERANCE - (1 if running else 0)
+        minimum = supplementary_outlet_minimum(config, reading.dhw_setpoint) - (1 if running else 0)
     else:
         minimum = minimum_outlet(config)
     outlet = min(reading.outlet, reading.raw_outlet) if reading.raw_outlet is not None else reading.outlet

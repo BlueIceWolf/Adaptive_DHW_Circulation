@@ -20,6 +20,7 @@ SENSORS = {
 REQUIRED = {"tank", "return", "pump"}
 OPTIONAL_NUMBERS = {"dhw_setpoint": (30, 80, 0.5)}
 RANGES = {
+    "outlet_tolerance": (0, 10, 0.1),
     "tank_offset": (-2, 2, 0.1), "outlet_offset": (-2, 2, 0.1),
     "return_offset": (-2, 2, 0.1),
     "outlet_floor": (40, 80, 1), "return_floor": (35, 80, 1),

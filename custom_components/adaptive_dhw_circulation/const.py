@@ -3,6 +3,7 @@
 DOMAIN = "adaptive_dhw_circulation"
 DEFAULTS = {
     "outlet_floor": 60,
+    "outlet_tolerance": 5.5,
     "tank_offset": 0,
     "outlet_offset": 0,
     "return_offset": 0,

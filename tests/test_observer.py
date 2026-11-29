@@ -363,6 +363,19 @@ class PumpControlTests(unittest.TestCase):
         self.assertEqual(self.actions, [True, False])
         self.assertEqual(self.control.status, "Rücklaufziel erreicht")
 
+    def test_outlet_tolerance_uses_the_configured_margin(self):
+        self.config["use_dhw_setpoint"] = True
+        reading = self.reading(tank=44.6, outlet=46.75, raw_outlet=46.75,
+                               return_temp=38.3, dhw_setpoint=52)
+        self.assertIsNone(start_block(reading, self.config, 180))
+        self.assertEqual(comfort_target(reading, self.config), 43.8)
+        self.assertIn("mindestens 47", start_block(
+            reading, {**self.config, "outlet_tolerance": 5}, 180))
+        self.assertIn("mindestens 46.5", start_block(
+            self.reading(outlet=46.49, dhw_setpoint=52), self.config, 180))
+        self.assertIn("mindestens 46.5", start_block(
+            self.reading(outlet=47, raw_outlet=46.49, dhw_setpoint=52), self.config, 180))
+
     def test_prediction_can_start_before_a_runtime_has_been_learned(self):
         future = START + timedelta(seconds=120)
         data = {"learning_progress": 100, "next_demand": future, "learned_runtime": None}
