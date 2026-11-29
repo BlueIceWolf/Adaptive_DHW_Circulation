@@ -65,14 +65,16 @@
           "return_offset": "Fühlerkorrektur Rücklauf (K)",
           "outlet_offset": "Fühlerkorrektur Austritt (K)",
           "use_dhw_setpoint": "Zusatzläufe am Warmwasser-Sollwert ausrichten",
-          "outlet_tolerance": "Abstand zum Warmwasser-Sollwert für Zusatzstart (K)"
+          "outlet_tolerance": "Abstand zum Warmwasser-Sollwert für Zusatzstart (K)",
+          "temperature_profile": "Prüfprofil für Warmwasser"
         },
         "description": "Die Integration darf nur ihren eigenen Pumpenschalter für Zusatzläufe bedienen. Der Schalter muss sich auch ohne Home Assistant spätestens nach 600 Sekunden abschalten.",
         "data_description": {
           "dhw_setpoint": "Wird verwendet, wenn keine Sollwert-Entität gewählt wurde oder sie keinen gültigen Wert liefert.",
           "dhw_setpoint_entity": "Entität mit Temperatureinheit oder ein Celsius-Wert ohne Einheit.",
-          "use_dhw_setpoint": "Der Zusatzstart verwendet den eingestellten Abstand zum Sollwert. Die Temperaturüberwachung behält ihre Prüfgrenzen.",
-          "outlet_tolerance": "Bei 52 °C Soll und 5,5 K Abstand ist ein Zusatzstart ab 46,5 °C am Austritt möglich."
+          "use_dhw_setpoint": "Wirkt bei eigenen Prüfwerten. Beim DVGW-Prüfprofil gelten die festen Mindestgrenzen.",
+          "outlet_tolerance": "Bei 52 °C Soll und 5,5 K Abstand ist ein Zusatzstart ab 46,5 °C am Austritt möglich.",
+          "temperature_profile": "DVGW-Prüfwerte setzen Mindestgrenzen von 60 °C am Austritt und 55 °C am Rücklauf. Bei eigenen Prüfwerten kannst du Zusatzläufe am Sollwert ausrichten."
         }
       }
     },
@@ -205,6 +207,14 @@
       },
       "release_now": {
         "name": "Zusatzlauf beenden"
+      }
+    }
+  },
+  "selector": {
+    "temperature_profile": {
+      "options": {
+        "dvgw": "DVGW-Prüfwerte (60/55 °C)",
+        "individual": "Eigene Prüfwerte (z. B. EFH/ZFH)"
       }
     }
   }

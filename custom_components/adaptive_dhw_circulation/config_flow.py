@@ -5,7 +5,7 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.helpers import selector
 
-from .const import DEFAULTS, DOMAIN, TEMPERATURE_KEYS
+from .const import DEFAULTS, DOMAIN, PROFILE_DVGW, PROFILE_INDIVIDUAL, TEMPERATURE_KEYS
 from .controller import MAX_CONTROL_RUN, control_ready, control_switch
 
 SENSORS = {
@@ -43,6 +43,9 @@ def schema(title=False, limits=False):
         ]
         fields[field(key)] = selector.EntitySelector(selector.EntitySelectorConfig(filter=filters))
     if limits:
+        fields[vol.Required("temperature_profile")] = selector.SelectSelector(
+            selector.SelectSelectorConfig(options=[PROFILE_DVGW, PROFILE_INDIVIDUAL],
+                                          translation_key="temperature_profile"))
         fields[vol.Optional("control_switch")] = selector.EntitySelector(
             selector.EntitySelectorConfig(domain="switch"))
         fields[vol.Required("direct_control_approved", default=False)] = selector.BooleanSelector()
@@ -82,6 +85,7 @@ class CirculationConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             errors = validate(user_input)
             if not errors:
                 values = {key: val for key, val in user_input.items() if key != "title"}
+                values["temperature_profile"] = PROFILE_DVGW
                 observed_pump = values.get("pump_feedback") or values["pump"]
                 self._async_abort_entries_match({"tank": values["tank"],
                                                  "return": values["return"],

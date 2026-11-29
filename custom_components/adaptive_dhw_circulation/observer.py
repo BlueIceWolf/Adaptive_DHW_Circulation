@@ -4,7 +4,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from statistics import mean
 
-from .controller import comfort_target
+from .const import PROFILE_DVGW
+from .controller import comfort_target, monitoring_limits, uses_setpoint
 from .demand_detection import detect
 from .learning import SLOT_SECONDS, UTC, new_profile, predict, record, week_index
 from .safety import hygiene_status, simulation
@@ -114,7 +115,7 @@ class Observer:
         self.pump = reading.pump
 
     def _run_target(self, reading):
-        if self.config.get("use_dhw_setpoint"):
+        if uses_setpoint(self.config) or self.config.get("temperature_profile") == PROFILE_DVGW:
             return comfort_target(reading, self.config)
         return self.config["return_target"]
 
@@ -123,10 +124,10 @@ class Observer:
         if target is None:
             return None
         runs = self.data["runs"]
-        if not self.config.get("use_dhw_setpoint"):
+        if not uses_setpoint(self.config):
             runs = [run for run in runs if run.get("target", target) == target]
         return estimate_runtime(runs, reading.return_temp, supply,
-                                target=target if self.config.get("use_dhw_setpoint") else None)
+                                target=target if uses_setpoint(self.config) else None)
 
     def _update_run(self, reading, now, confidence):
         if not self.run:
@@ -239,7 +240,7 @@ class Observer:
         if self.cooldown_origin:
             origin, initial = self.cooldown_origin
             expected, crossing = cooling_projection(
-                cooldowns, initial, (ts - origin) / 60, self.config["return_floor"])
+                cooldowns, initial, (ts - origin) / 60, monitoring_limits(self.config)[1])
         next_use, chance = predict(profile, now, self.zone, self.config["half_life"],
                                    self.config["prediction_threshold"])
         time_to_demand = (next_use - now).total_seconds() if next_use else None

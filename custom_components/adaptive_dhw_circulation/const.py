@@ -1,7 +1,12 @@
 """Adaptive hot-water circulation configuration."""
 
 DOMAIN = "adaptive_dhw_circulation"
+PROFILE_DVGW = "dvgw"
+PROFILE_INDIVIDUAL = "individual"
+DVGW_OUTLET = 60
+DVGW_RETURN = 55
 DEFAULTS = {
+    "temperature_profile": PROFILE_INDIVIDUAL,
     "outlet_floor": 60,
     "outlet_tolerance": 5.5,
     "tank_offset": 0,

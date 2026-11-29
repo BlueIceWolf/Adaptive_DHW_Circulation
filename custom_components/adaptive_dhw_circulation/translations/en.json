@@ -65,14 +65,16 @@
           "return_offset": "Return sensor offset (K)",
           "outlet_offset": "Outlet sensor offset (K)",
           "use_dhw_setpoint": "Use hot-water setpoint for supplementary runs",
-          "outlet_tolerance": "Hot-water setpoint offset for supplementary start (K)"
+          "outlet_tolerance": "Hot-water setpoint offset for supplementary start (K)",
+          "temperature_profile": "Hot-water temperature profile"
         },
         "description": "The integration may only operate its own switch for supplementary runs. The switch must turn itself off within 600 seconds, including when Home Assistant is offline.",
         "data_description": {
           "dhw_setpoint": "Used when no setpoint entity is selected or it has no valid value.",
           "dhw_setpoint_entity": "Entity with a temperature unit or a Celsius value without a unit.",
-          "use_dhw_setpoint": "Supplementary starts use the configured offset from the setpoint. Temperature monitoring retains its review thresholds.",
-          "outlet_tolerance": "At a 52 °C setpoint and a 5.5 K offset, supplementary starts are possible from a 46.5 °C outlet temperature."
+          "use_dhw_setpoint": "Applies with custom thresholds. The DVGW profile enforces the fixed minimum temperatures.",
+          "outlet_tolerance": "At a 52 °C setpoint and a 5.5 K offset, supplementary starts are possible from a 46.5 °C outlet temperature.",
+          "temperature_profile": "DVGW review thresholds enforce at least 60 °C at the outlet and 55 °C at the return. Custom thresholds allow supplementary runs based on the setpoint."
         }
       }
     },
@@ -205,6 +207,14 @@
       },
       "release_now": {
         "name": "End supplementary run"
+      }
+    }
+  },
+  "selector": {
+    "temperature_profile": {
+      "options": {
+        "dvgw": "DVGW review thresholds (60/55 °C)",
+        "individual": "Custom thresholds (e.g. one- or two-family home)"
       }
     }
   }

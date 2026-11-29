@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 from homeassistant.helpers import entity_registry as er
 
+from .controller import monitoring_limits, uses_setpoint
 from .learning import probability
 
 
@@ -19,8 +20,12 @@ async def async_get_config_entry_diagnostics(hass, entry):
         for item in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
         if item.unique_id.startswith(prefix)
     }
+    outlet_floor, return_floor = monitoring_limits(coordinator.settings)
     return {
         "entities": entities,
+        "temperature_profile": coordinator.settings["temperature_profile"],
+        "setpoint_control_active": uses_setpoint(coordinator.settings),
+        "effective_temperature_limits": {"outlet": outlet_floor, "return": return_floor},
         "mode": coordinator.mode,
         "limits": {key: value for key, value in coordinator.settings.items()
                    if isinstance(value, (int, float))},

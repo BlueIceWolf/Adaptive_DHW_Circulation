@@ -20,7 +20,7 @@ sys.modules[PACKAGE] = namespace
 
 from custom_components.adaptive_dhw_circulation.const import DEFAULTS
 from custom_components.adaptive_dhw_circulation.controller import (
-    PumpControl, automatic_trigger, comfort_target, control_ready, start_block,
+    PumpControl, automatic_trigger, comfort_target, control_ready, monitoring_limits, start_block,
 )
 from custom_components.adaptive_dhw_circulation.learning import predict, record, week_index
 from custom_components.adaptive_dhw_circulation.observer import Observer, Reading, initial_data
@@ -375,6 +375,31 @@ class PumpControlTests(unittest.TestCase):
             self.reading(outlet=46.49, dhw_setpoint=52), self.config, 180))
         self.assertIn("mindestens 46.5", start_block(
             self.reading(outlet=47, raw_outlet=46.49, dhw_setpoint=52), self.config, 180))
+
+    def test_dvgw_profile_enforces_fixed_thresholds_even_with_setpoint_option(self):
+        self.config.update(use_dhw_setpoint=True, temperature_profile="dvgw",
+                           outlet_floor=45, return_floor=40, return_target=43)
+        reading = self.reading(outlet=47.3, return_temp=39, dhw_setpoint=52)
+        self.assertEqual(monitoring_limits(self.config), (60, 55))
+        self.assertEqual(comfort_target(reading, self.config), 55)
+        self.assertIn("mindestens 60", start_block(reading, self.config, 180))
+        self.assertEqual(
+            Observer(self.config, timezone.utc, initial_data()).update(reading, START)["hygiene"],
+            "Austritt unter Prüfgrenze",
+        )
+        self.config["temperature_profile"] = "individual"
+        self.assertEqual(monitoring_limits(self.config), (45, 40))
+        self.assertIsNone(start_block(reading, self.config, 180))
+        self.assertEqual(
+            Observer(self.config, timezone.utc, initial_data()).update(reading, START)["hygiene"],
+            "Rücklauf unter Prüfgrenze",
+        )
+
+    def test_dvgw_profile_preserves_higher_limits(self):
+        self.config.update(temperature_profile="dvgw", outlet_floor=64,
+                           return_floor=57, return_target=58)
+        self.assertEqual(monitoring_limits(self.config), (64, 57))
+        self.assertEqual(comfort_target(self.reading(), self.config), 58)
 
     def test_prediction_can_start_before_a_runtime_has_been_learned(self):
         future = START + timedelta(seconds=120)

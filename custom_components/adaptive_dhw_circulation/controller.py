@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 
-from .const import DEFAULTS
+from .const import DEFAULTS, DVGW_OUTLET, DVGW_RETURN, PROFILE_DVGW
 
 ACTIVE_MODES = ("manual", "automatic")
 MIN_CONTROL_PAUSE = 60
@@ -37,16 +37,27 @@ def control_ready(config):
                 and control_switch(config))
 
 
+def uses_setpoint(config):
+    return bool(config.get("use_dhw_setpoint") and config.get("temperature_profile") != PROFILE_DVGW)
+
+
+def monitoring_limits(config):
+    outlet, return_temp = config["outlet_floor"], config["return_floor"]
+    if config.get("temperature_profile") == PROFILE_DVGW:
+        return max(outlet, DVGW_OUTLET), max(return_temp, DVGW_RETURN)
+    return outlet, return_temp
+
+
 def target_temperature(config):
-    return max(55, config["return_floor"], config["return_target"])
+    return max(DVGW_RETURN, config["return_floor"], config["return_target"])
 
 
 def minimum_outlet(config):
-    return max(60, config["outlet_floor"], target_temperature(config))
+    return max(DVGW_OUTLET, config["outlet_floor"], target_temperature(config))
 
 
 def comfort_target(reading, config):
-    if not config.get("use_dhw_setpoint"):
+    if not uses_setpoint(config):
         return target_temperature(config)
     if reading.dhw_setpoint is None or reading.outlet is None:
         return None
@@ -60,7 +71,7 @@ def supplementary_outlet_minimum(config, setpoint):
 
 def temperature_advice(config, reading):
     setpoint = reading.dhw_setpoint
-    if config.get("use_dhw_setpoint"):
+    if uses_setpoint(config):
         if setpoint is None:
             return "Warmwasser-Sollwert fehlt"
         minimum = supplementary_outlet_minimum(config, setpoint)
@@ -81,7 +92,7 @@ def supply_block(reading, config, *, running=False):
     temperatures = (reading.tank, reading.return_temp, reading.outlet)
     if not all(value is not None and 0 <= value <= 95 for value in temperatures):
         return "Temperaturmesswert fehlt oder ist ungültig"
-    if config.get("use_dhw_setpoint"):
+    if uses_setpoint(config):
         if reading.dhw_setpoint is None:
             return "Warmwasser-Sollwert fehlt"
         minimum = supplementary_outlet_minimum(config, reading.dhw_setpoint) - (1 if running else 0)
@@ -100,7 +111,7 @@ def start_block(reading, config, off_seconds):
         return "Pumpe läuft bereits"
     if blocked := supply_block(reading, config):
         return blocked
-    if (not config.get("use_dhw_setpoint") and reading.dhw_setpoint is not None
+    if (not uses_setpoint(config) and reading.dhw_setpoint is not None
             and reading.dhw_setpoint < minimum_outlet(config)):
         return "Warmwasser-Sollwert unter der Austrittsgrenze"
     if reading.return_temp >= comfort_target(reading, config) - RESTART_MARGIN:
