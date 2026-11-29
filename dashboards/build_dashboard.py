@@ -15,7 +15,7 @@ def dashboard(entities, apexcharts):
         ("Warmwasser", [card("entity", key) for key in
                        ("tank", "outlet", "return", "hygiene")]),
         ("Zirkulation", [card("select", "mode"),
-                        *[card("entity", key) for key in ("pump", "runtime", "reason")]]),
+                        *[card("entity", key) for key in ("pump", "runtime")]]),
         ("Lernstand", [card("entity", key) for key in
                        ("learning_progress", "next_demand", "today_draws",
                         "learned_runtime", "today_runtime")]),
@@ -24,7 +24,7 @@ def dashboard(entities, apexcharts):
         if key in entities:
             groups[0][1].append(card("entity", key))
     circulation = groups[1][1]
-    for key in ("supplementary_return_target", "control_status"):
+    for key in ("supplementary_return_target", "control_status", "outage", "fault"):
         if key in entities:
             circulation.append(card("entity", key))
     for key, icon in (("request_now", "mdi:play"), ("release_now", "mdi:stop")):

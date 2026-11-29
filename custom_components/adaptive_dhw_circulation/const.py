@@ -7,6 +7,11 @@ DVGW_OUTLET = 60
 DVGW_RETURN = 55
 DEFAULTS = {
     "temperature_profile": PROFILE_INDIVIDUAL,
+    "control_type": "supplementary",
+    "base_temperature": True,
+    "hysteresis": 3,
+    "comfort_start": "00:00:00",
+    "comfort_end": "00:00:00",
     "outlet_floor": 60,
     "outlet_tolerance": 5.5,
     "tank_offset": 0,

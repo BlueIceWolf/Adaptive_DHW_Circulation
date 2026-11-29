@@ -55,6 +55,21 @@ class ObserverTests(unittest.TestCase):
         self.assertEqual(result["today_runtime"], 90)
         self.assertEqual(self.sample(150)["learned_runtime"], 60)
 
+    def test_calibration_records_response_and_partial_cooldown(self):
+        self.sample(0, outlet=29)
+        self.sample(10, pump=True, outlet=29)
+        self.sample(20, pump=True, outlet=37, return_temp=34.5)
+        self.sample(30, pump=True, outlet=60, return_temp=40)
+        self.sample(50, pump=True, return_temp=50)
+        self.sample(70, pump=True, return_temp=55)
+        self.sample(80, return_temp=55)
+        self.sample(380, return_temp=51)
+        run = self.model["runs"][-1]
+        self.assertEqual([run[key] for key in ("outlet_rise", "first_rise", "to_target",
+                                               "max_change", "response_63", "seconds")],
+                         [10, 20, 60, 21, 40, 70])
+        self.assertEqual(self.model["cooldowns"][-1]["5"], 4)
+
     def test_already_warm_does_not_learn_warmup(self):
         self.sample(0, return_temp=56)
         self.sample(30, pump=True, return_temp=56)
@@ -285,7 +300,7 @@ class PumpControlTests(unittest.TestCase):
         self.config["max_run"] = 900
         await self.control.start(0)
         await self.control.tick(self.reading(pump=True), 600)
-        self.assertEqual(self.control.status, "Maximale Zusatzlaufzeit erreicht")
+        self.assertEqual(self.control.status, "Maximale Pumpenlaufzeit erreicht")
         await self.control.start(900)
         await self.control.tick(self.reading(pump=True, return_temp=None), 901)
         self.assertIsNone(self.control.request)
@@ -337,10 +352,10 @@ class PumpControlTests(unittest.TestCase):
         self.assertIsNotNone(start_block(self.reading(pump=None), self.config, 180))
         self.assertIsNotNone(start_block(self.reading(), self.config, 179))
 
-    def test_auto_waits_for_learning_and_deduplicates_draws(self):
+    def test_auto_starts_without_learning_and_deduplicates_draws(self):
         data = {"learning_progress": 99, "demand": True, "confidence": 100, "draw_started": 42}
         reading = self.reading(flow=1.5)
-        self.assertIsNone(automatic_trigger(reading, data, self.config, START, {}))
+        self.assertEqual(automatic_trigger(reading, data, self.config, START, {}), ("demand", 42))
         data["learning_progress"] = 100
         self.assertEqual(automatic_trigger(reading, data, self.config, START, {}), ("demand", 42))
         self.assertIsNone(automatic_trigger(reading, data, self.config, START, {"demand": 42}))
@@ -433,7 +448,7 @@ class PumpControlTests(unittest.TestCase):
         await self.control.tick(self.reading(tank=49, outlet=47.3, return_temp=38,
                                              dhw_setpoint=52, pump=True), 20)
         self.assertEqual(self.control.request.target, 44.3)
-        self.assertEqual(self.control.status, "Zusatzlauf aktiv")
+        self.assertEqual(self.control.status, "Pumpenlauf aktiv")
 
     @run_with_immediate_switch_mock
     async def test_cold_outlet_without_warming_times_out(self):
@@ -466,6 +481,25 @@ class PumpControlTests(unittest.TestCase):
         self.assertEqual(restore_mode(None, self.config), "observe")
         self.assertEqual(restore_mode("invalid", self.config), "observe")
         self.assertEqual(restore_mode("automatic", {**self.config, "outlet": None}), "observe")
+
+    def test_standalone_calibrates_with_cold_pipes(self):
+        config = {**self.config, "control_type": "standalone"}
+        cold = self.reading(outlet=28, return_temp=26)
+        self.assertIsNone(start_block(cold, config, 180))
+        self.assertEqual(automatic_trigger(cold, {"calibration_due": True}, config,
+                                           START, {})[0], "calibration")
+        self.assertEqual(automatic_trigger(cold, {}, config, START, {})[0], "temperature")
+        self.assertIsNone(automatic_trigger(cold, {}, {**config, "base_temperature": False},
+                                            START, {}))
+        self.assertIsNone(start_block(cold, config, 180))
+        self.assertIsNotNone(start_block(self.reading(tank=30, outlet=28), config, 180))
+
+    def test_overnight_window(self):
+        config = {**self.config, "control_type": "standalone",
+                  "comfort_start": "22:00:00", "comfort_end": "06:00:00"}
+        for hour, allowed in [(0, True), (6, False), (21, False), (22, True)]:
+            trigger = automatic_trigger(self.reading(), {}, config, START.replace(hour=hour), {})
+            self.assertEqual(bool(trigger), allowed)
 
     def test_prediction_can_start_before_a_runtime_has_been_learned(self):
         future = START + timedelta(seconds=120)

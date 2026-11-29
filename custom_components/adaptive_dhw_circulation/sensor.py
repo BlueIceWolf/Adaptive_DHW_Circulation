@@ -5,6 +5,12 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, Sen
 from .entity import CirculationEntity
 
 SENSORS = {
+    "outage": (None, None),
+    "outlet_rise": ("s", SensorDeviceClass.DURATION),
+    "first_rise": ("s", SensorDeviceClass.DURATION),
+    "to_target": ("s", SensorDeviceClass.DURATION),
+    "response_63": ("s", SensorDeviceClass.DURATION),
+    "max_change": ("K", None),
     "control_status": (None, None),
     "temperature_advice": (None, None),
     "dhw_setpoint": ("°C", SensorDeviceClass.TEMPERATURE),

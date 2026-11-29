@@ -1,4 +1,4 @@
-"""Decide when to request and release a supplementary pump run."""
+"""Plan circulation and supervise feedback for bounded pump runs."""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -27,6 +27,32 @@ class Request:
     target_since: float | None = None
     target: float | None = None
     warming_outlet: bool = False
+    trigger: str | None = None
+
+
+def standalone(config):
+    return config.get("control_type") == "standalone"
+
+
+def continuous(config):
+    return standalone(config) and config.get("temperature_profile") == PROFILE_DVGW
+
+
+def within_window(clock, start, end):
+    start, end = start[:5], end[:5]
+    if start == end:
+        return True
+    if start < end:
+        return start <= clock < end
+    return clock >= start or clock < end
+
+
+def comfort_window(config, now):
+    clock = now.strftime("%H:%M")
+    if within_window(clock, config["comfort_start"], config["comfort_end"]):
+        return True
+    start, end = config.get("second_start"), config.get("second_end")
+    return bool(start and end and within_window(clock, start, end))
 
 
 def control_switch(config):
@@ -61,11 +87,11 @@ def monitoring_limits(config):
 
 
 def target_temperature(config):
-    return max(DVGW_RETURN, config["return_floor"], config["return_target"])
+    return max(monitoring_limits(config)[1], config["return_target"])
 
 
 def minimum_outlet(config):
-    return max(DVGW_OUTLET, config["outlet_floor"], target_temperature(config))
+    return max(monitoring_limits(config)[0], target_temperature(config))
 
 
 def comfort_target(reading, config, *, use_tank=False):
@@ -90,6 +116,8 @@ def outlet_temperature(reading):
 
 def needs_warmup(reading, config):
     outlet = outlet_temperature(reading)
+    if standalone(config) and not uses_setpoint(config):
+        return outlet is not None and outlet < minimum_outlet(config)
     return (uses_setpoint(config) and reading.dhw_setpoint is not None and outlet is not None
             and outlet < supplementary_outlet_minimum(config, reading.dhw_setpoint))
 
@@ -151,12 +179,15 @@ def start_block(reading, config, off_seconds, *, detailed=True):
 
 
 def automatic_trigger(reading, data, config, now: datetime, last_triggers):
-    if reading.presence is False or data.get("learning_progress", 0) < 100:
+    if standalone(config) and data.get("calibration_due") and not reading.heating and (
+            reading.flow is None or reading.flow < config["flow_threshold"]) and not data.get("demand"):
+        return ("calibration", now.timestamp())
+    if reading.presence is False:
         return None
-    if config.get("presence") and reading.presence is None:
-        return None
-    if (data.get("demand") is True and data.get("confidence") == 100
-            and reading.flow is not None and reading.flow >= config["flow_threshold"]):
+    if (data.get("demand") is True and (
+            (data.get("confidence") == 100 and reading.flow is not None
+             and reading.flow >= config["flow_threshold"])
+            or (reading.flow is None and data.get("confidence") in (70, 85)))):
         trigger = ("demand", data.get("draw_started"))
         if trigger[1] is not None and trigger[1] != last_triggers.get(trigger[0]):
             return trigger
@@ -168,6 +199,11 @@ def automatic_trigger(reading, data, config, now: datetime, last_triggers):
         if (trigger[1] != last_triggers.get(trigger[0])
                 and 0 <= (next_demand - now).total_seconds() <= lead):
             return trigger
+    if standalone(config) and config["base_temperature"] and comfort_window(config, now):
+        target = comfort_target(reading, config, use_tank=needs_warmup(reading, config))
+        if target is not None and reading.return_temp is not None:
+            if reading.return_temp <= target - config["hysteresis"]:
+                return ("temperature", now.timestamp())
     return None
 
 
@@ -180,7 +216,7 @@ def step_request(request, reading, config, elapsed):
     if reading.pump is None:
         return "Pumpenstatus fehlt"
     if elapsed >= request.duration:
-        return "Maximale Zusatzlaufzeit erreicht"
+        return "Maximale Pumpenlaufzeit erreicht"
     if not reading.pump and (request.pump_seen_at is not None or elapsed >= FEEDBACK_TIMEOUT):
         return "Keine Pumpenrückmeldung"
     if request.warming_outlet:
@@ -189,7 +225,7 @@ def step_request(request, reading, config, elapsed):
             request.target = comfort_target(reading, config)
         elif blocked := supply_block(reading, config, running=True, warmup=True):
             return blocked
-        elif elapsed >= OUTLET_WARMUP_LIMIT:
+        elif elapsed >= (request.duration if standalone(config) else OUTLET_WARMUP_LIMIT):
             return "Austritt blieb beim Anlauf zu kühl"
         else:
             return None
@@ -218,13 +254,18 @@ class PumpControl:
         self.last_triggers = {}
         self.last_request = None
 
-    async def start(self, at, trigger=None, *, reading=None):
+    async def start(self, at, trigger=None, *, reading=None, estimate=None):
         if self.request or self.locked:
             return
         duration = min(int(self.config["max_run"]), MAX_CONTROL_RUN)
+        if standalone(self.config) and estimate is not None and estimate > 0:
+            # Allow for transport delay, sensor reporting and target hold.
+            duration = min(duration, max(int(estimate * 1.5) + 30,
+                                         int(self.config["min_run"]) + TARGET_HOLD_SECONDS))
         warmup = reading is not None and needs_warmup(reading, self.config)
         target = comfort_target(reading, self.config) if reading is not None and not warmup else None
-        self.request = Request(at, duration, target=target, warming_outlet=warmup)
+        self.request = Request(at, duration, target=target, warming_outlet=warmup,
+                               trigger=trigger[0] if trigger else "manual")
         self.last_request = at
         if trigger:
             self.last_triggers[trigger[0]] = trigger[1]
@@ -234,17 +275,22 @@ class PumpControl:
             self.locked = True
             await self.release("Startanforderung fehlgeschlagen")
             return
-        self.status = "Zusatzlauf angefordert"
+        self.status = "Pumpenlauf angefordert"
 
     async def tick(self, reading, at):
         if self.request:
             reason = step_request(self.request, reading, self.config, at - self.request.started)
             if reason:
                 await self.release(reason)
+                if standalone(self.config) and reason in {
+                    "Maximale Pumpenlaufzeit erreicht", "Austritt blieb beim Anlauf zu kühl",
+                    "Keine Pumpenrückmeldung", "Pumpenstatus fehlt",
+                }:
+                    self.status = "Störung: " + reason
             elif self.request.warming_outlet:
                 self.status = "Anlauf · Austritt wird warm"
             elif self.request.pump_seen_at is not None:
-                self.status = "Zusatzlauf aktiv"
+                self.status = "Pumpenlauf aktiv"
 
     async def release(self, reason):
         if self.request is None:
@@ -254,7 +300,7 @@ class PumpControl:
         try:
             await self.invoke(False)
         except Exception:
-            self.status = "Zusatzanforderung konnte nicht beendet werden"
+            self.status = "Pumpenlauf konnte nicht beendet werden"
             self.locked = True
             if self.request.release_attempts >= 3:
                 self.request = None
