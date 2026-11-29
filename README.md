@@ -16,7 +16,7 @@ Wähle unter **Konfigurieren** den Warmwasseraustrittsfühler. Ist dein Pumpensi
 
 Verwende einen eigenen Schalter für Zusatzläufe. Die vorhandene Regelung muss die Pumpe weiterhin unabhängig anfordern können. Prüfe vor der Freigabe, dass das Relais den Zusatzlauf auch bei einem Ausfall von Home Assistant nach höchstens 600 Sekunden beendet. Bei Shelly heißt die Einstellung am Gerät üblicherweise **Auto off**. Die Freigabe wird beim Wechsel von der früheren Skriptsteuerung neu gesetzt.
 
-Unter **Manuell → Jetzt zirkulieren** kannst du einen Zusatzlauf starten. **Automatik** kann nach der Beobachtungszeit (standardmäßig 14 Tage) bei gemessener Entnahme oder vor einem gelernten Bedarf starten. Entnahmen lernt die Integration aus Warmwasserdurchfluss oder typischen Temperaturänderungen bei stehender Pumpe. Wiederkehrende Zeiten werden getrennt nach Wochentag sowie für Werktage und Wochenende ausgewertet. Nach einem Neustart oder Neuladen kehrt die Integration in **Beobachtung** zurück.
+Unter **Manuell → Jetzt zirkulieren** kannst du einen Zusatzlauf starten. **Automatik** kann nach der Beobachtungszeit (standardmäßig 14 Tage) bei gemessener Entnahme oder vor einem gelernten Bedarf starten. Entnahmen lernt die Integration aus Warmwasserdurchfluss oder typischen Temperaturänderungen bei stehender Pumpe. Wiederkehrende Zeiten werden getrennt nach Wochentag sowie für Werktage und Wochenende ausgewertet. Der gewählte Betriebsmodus bleibt nach einem Neustart oder Neuladen aktiv, sofern die Pumpenansteuerung freigegeben ist. Bei fehlender Freigabe ist Beobachtung verfügbar. Ein unterbrochener Zusatzlauf wird nach einem Neustart nicht fortgesetzt.
 
 ## Temperaturen
 

@@ -39,6 +39,16 @@ def control_ready(config):
                 and control_switch(config))
 
 
+def available_modes(config):
+    return ["observe", "off", *ACTIVE_MODES] if control_ready(config) else ["observe", "off"]
+
+
+def restore_mode(saved_mode, config):
+    if saved_mode in available_modes(config):
+        return saved_mode
+    return "observe"
+
+
 def uses_setpoint(config):
     return bool(config.get("use_dhw_setpoint") and config.get("temperature_profile") != PROFILE_DVGW)
 

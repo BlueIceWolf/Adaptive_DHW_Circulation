@@ -21,7 +21,7 @@ sys.modules[PACKAGE] = namespace
 from custom_components.adaptive_dhw_circulation.const import DEFAULTS
 from custom_components.adaptive_dhw_circulation.controller import (
     PumpControl, automatic_trigger, comfort_target, control_ready, monitoring_limits, start_block,
-    temperature_advice,
+    restore_mode, temperature_advice,
 )
 from custom_components.adaptive_dhw_circulation.learning import predict, record, week_index
 from custom_components.adaptive_dhw_circulation.observer import Observer, Reading, initial_data
@@ -454,6 +454,18 @@ class PumpControlTests(unittest.TestCase):
         hot_tank = self.reading(tank=62, outlet=28.56, return_temp=29, dhw_setpoint=52)
         self.assertIn("Warmwasseraustritt 28.56", start_block(
             hot_tank, {**self.config, "temperature_profile": "dvgw"}, 180))
+
+    def test_restore_saved_modes_with_and_without_control_approval(self):
+        for mode in ("observe", "off", "manual", "automatic"):
+            with self.subTest(mode=mode):
+                self.assertEqual(restore_mode(mode, self.config), mode)
+        blocked = {**self.config, "direct_control_approved": False}
+        self.assertEqual(restore_mode("manual", blocked), "observe")
+        self.assertEqual(restore_mode("automatic", blocked), "observe")
+        self.assertEqual(restore_mode("off", blocked), "off")
+        self.assertEqual(restore_mode(None, self.config), "observe")
+        self.assertEqual(restore_mode("invalid", self.config), "observe")
+        self.assertEqual(restore_mode("automatic", {**self.config, "outlet": None}), "observe")
 
     def test_prediction_can_start_before_a_runtime_has_been_learned(self):
         future = START + timedelta(seconds=120)

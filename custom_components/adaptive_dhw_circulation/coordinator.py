@@ -20,8 +20,8 @@ from homeassistant.util import dt as dt_util
 
 from .const import DEFAULTS, DOMAIN, INPUT_KEYS
 from .controller import (
-    ACTIVE_MODES, MIN_CONTROL_PAUSE, PumpControl, automatic_trigger,
-    comfort_target, control_ready, control_switch, needs_warmup, start_block, temperature_advice,
+    ACTIVE_MODES, MIN_CONTROL_PAUSE, PumpControl, automatic_trigger, available_modes,
+    comfort_target, control_ready, control_switch, needs_warmup, restore_mode, start_block, temperature_advice,
 )
 from .observer import Observer, Reading, initial_data
 
@@ -53,7 +53,7 @@ class CirculationCoordinator(DataUpdateCoordinator):
         saved = await self.store.async_load() or {}
         data = saved.get("model") if saved.get("inputs") == self.revision else None
         self.observer = Observer(self.settings, self.zone, data or initial_data())
-        self.mode = "off" if saved.get("mode") == "off" else "observe"
+        self.mode = restore_mode(saved.get("mode"), self.settings)
         self._sample(dt_util.utcnow())
         ids = [self.settings.get(key) for key in (*INPUT_KEYS, "pump_feedback", "dhw_setpoint_entity")]
         self.removers = [
@@ -70,9 +70,7 @@ class CirculationCoordinator(DataUpdateCoordinator):
 
     @property
     def modes(self):
-        return ["observe", "off", *ACTIVE_MODES] if control_ready(self.settings) else [
-            "observe", "off",
-        ]
+        return available_modes(self.settings)
 
     @callback
     def unsubscribe(self):
