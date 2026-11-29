@@ -55,13 +55,37 @@ def probability(cell, now, half_life):
     return round(100 * cell["positive"] * weight / (effective + 0.20))
 
 
+def pooled_probability(profile, local, now, half_life):
+    """Use repeated time-of-day evidence across weekdays or across weekend days."""
+    days = range(5) if local.weekday() < 5 else range(5, 7)
+    quarter = local.hour * 4 + local.minute // 15
+    total = positive = 0.0
+    active_days = 0
+    for day in days:
+        cell = profile[day * 96 + quarter]
+        if not cell:
+            continue
+        weight = exp2(-max(0, now - cell["updated"]) / (half_life * 86400))
+        effective = cell["total"] * weight
+        if effective < 0.45:
+            continue
+        total += effective
+        positive += cell["positive"] * weight
+        active_days += cell["positive"] * weight >= 0.45
+    if active_days >= (3 if local.weekday() < 5 else 2):
+        return round(100 * positive / (total + 0.20))
+    return None
+
+
 def predict(profile, now, zone, half_life, threshold):
     """Search using real time so missing DST quarters are skipped."""
     current_slot = int(now.timestamp()) // SLOT_SECONDS
     for offset in range(1, SLOTS + 5):
         start = datetime.fromtimestamp((current_slot + offset) * SLOT_SECONDS, UTC)
-        chance = probability(profile[week_index(start.astimezone(zone))],
-                             now.timestamp(), half_life)
+        local = start.astimezone(zone)
+        chance = probability(profile[week_index(local)], now.timestamp(), half_life)
+        if chance is None or 0 < chance < threshold:
+            chance = pooled_probability(profile, local, now.timestamp(), half_life) or chance
         if chance is not None and chance >= threshold:
             return start, chance
     return None, None

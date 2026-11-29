@@ -63,12 +63,14 @@
           "dhw_setpoint": "Fixed hot-water setpoint in °C",
           "tank_offset": "Tank sensor offset (K)",
           "return_offset": "Return sensor offset (K)",
-          "outlet_offset": "Outlet sensor offset (K)"
+          "outlet_offset": "Outlet sensor offset (K)",
+          "use_dhw_setpoint": "Use hot-water setpoint for supplementary runs"
         },
         "description": "The integration may only operate its own switch for supplementary runs. The switch must turn itself off within 600 seconds, including when Home Assistant is offline.",
         "data_description": {
           "dhw_setpoint": "Used when no setpoint entity is selected or it has no valid value.",
-          "dhw_setpoint_entity": "Entity with a temperature unit or a Celsius value without a unit."
+          "dhw_setpoint_entity": "Entity with a temperature unit or a Celsius value without a unit.",
+          "use_dhw_setpoint": "Start at setpoint minus 5 K. The return target follows available temperature. Temperature monitoring remains separate."
         }
       }
     },

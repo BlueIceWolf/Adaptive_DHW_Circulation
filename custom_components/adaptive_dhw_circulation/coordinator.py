@@ -100,7 +100,7 @@ class CirculationCoordinator(DataUpdateCoordinator):
             self.mode, "Beobachtung")
         data["control_status"] = self._control_status(data)
         data["dhw_setpoint"] = reading.dhw_setpoint
-        data["temperature_advice"] = temperature_advice(self.settings, reading.dhw_setpoint)
+        data["temperature_advice"] = temperature_advice(self.settings, reading)
         self.async_set_updated_data(data)
 
     def _read(self, now):
@@ -226,7 +226,7 @@ class CirculationCoordinator(DataUpdateCoordinator):
                 trigger = automatic_trigger(reading, self.data, self.settings, now,
                                             self.control.last_triggers)
                 if trigger and not self._blocked_start(reading, now, at):
-                    await self.control.start(at, trigger)
+                    await self.control.start(at, trigger, reading=reading)
             self._publish_control()
 
     async def async_request_now(self):
@@ -240,7 +240,7 @@ class CirculationCoordinator(DataUpdateCoordinator):
                 raise HomeAssistantError(blocked)
             trigger = automatic_trigger(reading, self.data, self.settings, now,
                                         self.control.last_triggers)
-            await self.control.start(at, trigger)
+            await self.control.start(at, trigger, reading=reading)
             self._publish_control()
             if self.control.locked:
                 raise HomeAssistantError(self.control.status or "Ansteuerung gesperrt")

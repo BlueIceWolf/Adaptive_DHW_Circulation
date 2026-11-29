@@ -9,6 +9,9 @@ MAX_CONTROL_RUN = 600
 FEEDBACK_TIMEOUT = 20
 TARGET_HOLD_SECONDS = 8
 RESTART_MARGIN = 0.3
+OUTLET_TOLERANCE = 5
+RETURN_APPROACH = 3
+INITIAL_LEAD = 120
 
 
 @dataclass
@@ -19,6 +22,7 @@ class Request:
     stop_reason: str | None = None
     release_attempts: int = 0
     target_since: float | None = None
+    target: float | None = None
 
 
 def control_switch(config):
@@ -39,7 +43,24 @@ def minimum_outlet(config):
     return max(60, config["outlet_floor"], target_temperature(config))
 
 
-def temperature_advice(config, setpoint):
+def comfort_target(reading, config):
+    if not config.get("use_dhw_setpoint"):
+        return target_temperature(config)
+    if reading.dhw_setpoint is None or reading.outlet is None:
+        return None
+    return round(min(config["return_target"], reading.dhw_setpoint - OUTLET_TOLERANCE,
+                     reading.outlet - RETURN_APPROACH), 1)
+
+
+def temperature_advice(config, reading):
+    setpoint = reading.dhw_setpoint
+    if config.get("use_dhw_setpoint"):
+        if setpoint is None:
+            return "Warmwasser-Sollwert fehlt"
+        minimum = setpoint - OUTLET_TOLERANCE
+        target = comfort_target(reading, config)
+        detail = f" · Rücklaufziel {target:g} °C" if target is not None else ""
+        return f"WW-Soll {setpoint:g} °C · Zusatzstart ab {minimum:g} °C{detail}"
     minimum = minimum_outlet(config)
     target = target_temperature(config)
     if setpoint is None:
@@ -50,13 +71,20 @@ def temperature_advice(config, setpoint):
             f" · Rücklaufziel {target:g} °C")
 
 
-def supply_ok(reading, config):
+def supply_block(reading, config, *, running=False):
     temperatures = (reading.tank, reading.return_temp, reading.outlet)
-    return (
-        all(value is not None and 0 <= value <= 95 for value in temperatures)
-        and reading.outlet >= minimum_outlet(config)
-        and (reading.raw_outlet is None or reading.raw_outlet >= minimum_outlet(config))
-    )
+    if not all(value is not None and 0 <= value <= 95 for value in temperatures):
+        return "Temperaturmesswert fehlt oder ist ungültig"
+    if config.get("use_dhw_setpoint"):
+        if reading.dhw_setpoint is None:
+            return "Warmwasser-Sollwert fehlt"
+        minimum = reading.dhw_setpoint - OUTLET_TOLERANCE - (1 if running else 0)
+    else:
+        minimum = minimum_outlet(config)
+    outlet = min(reading.outlet, reading.raw_outlet) if reading.raw_outlet is not None else reading.outlet
+    if outlet < minimum:
+        return f"Warmwasseraustritt {outlet:g} °C · benötigt mindestens {minimum:g} °C"
+    return None
 
 
 def start_block(reading, config, off_seconds):
@@ -64,11 +92,12 @@ def start_block(reading, config, off_seconds):
         return "Pumpenstatus fehlt"
     if reading.pump:
         return "Pumpe läuft bereits"
-    if not supply_ok(reading, config):
-        return "Warmwasser zu kühl oder Messwert fehlt"
-    if reading.dhw_setpoint is not None and reading.dhw_setpoint < minimum_outlet(config):
+    if blocked := supply_block(reading, config):
+        return blocked
+    if (not config.get("use_dhw_setpoint") and reading.dhw_setpoint is not None
+            and reading.dhw_setpoint < minimum_outlet(config)):
         return "Warmwasser-Sollwert unter der Austrittsgrenze"
-    if reading.return_temp >= target_temperature(config) - RESTART_MARGIN:
+    if reading.return_temp >= comfort_target(reading, config) - RESTART_MARGIN:
         return "Rücklauf bereits warm"
     if off_seconds is None or off_seconds < max(MIN_CONTROL_PAUSE, config["min_pause"]):
         return "Mindestpause läuft"
@@ -88,9 +117,9 @@ def automatic_trigger(reading, data, config, now: datetime, last_triggers):
             return trigger
     next_demand = data.get("next_demand")
     runtime = data.get("learned_runtime")
-    if next_demand is not None and runtime is not None:
+    if next_demand is not None:
         trigger = ("prediction", next_demand.timestamp())
-        lead = min(runtime, config["max_run"], MAX_CONTROL_RUN)
+        lead = min(runtime if runtime is not None else INITIAL_LEAD, config["max_run"], MAX_CONTROL_RUN)
         if (trigger[1] != last_triggers.get(trigger[0])
                 and 0 <= (next_demand - now).total_seconds() <= lead):
             return trigger
@@ -103,13 +132,16 @@ def step_request(request, reading, config, elapsed):
         return request.stop_reason
     if reading.pump and request.pump_seen_at is None:
         request.pump_seen_at = elapsed
-    if not supply_ok(reading, config) or reading.pump is None:
-        return "Messwert fehlt oder Warmwasser zu kühl"
+    if reading.pump is None:
+        return "Pumpenstatus fehlt"
+    if blocked := supply_block(reading, config, running=True):
+        return blocked
     if elapsed >= request.duration:
         return "Maximale Zusatzlaufzeit erreicht"
     if not reading.pump and (request.pump_seen_at is not None or elapsed >= FEEDBACK_TIMEOUT):
         return "Keine Pumpenrückmeldung"
-    if reading.return_temp < target_temperature(config) or request.pump_seen_at is None:
+    target = request.target if request.target is not None else comfort_target(reading, config)
+    if reading.return_temp < target or request.pump_seen_at is None:
         request.target_since = None
     elif request.target_since is None:
         request.target_since = elapsed
@@ -131,11 +163,12 @@ class PumpControl:
         self.last_triggers = {}
         self.last_request = None
 
-    async def start(self, at, trigger=None):
+    async def start(self, at, trigger=None, *, reading=None):
         if self.request or self.locked:
             return
         duration = min(int(self.config["max_run"]), MAX_CONTROL_RUN)
-        self.request = Request(at, duration)
+        target = comfort_target(reading, self.config) if reading is not None else None
+        self.request = Request(at, duration, target=target)
         self.last_request = at
         if trigger:
             self.last_triggers[trigger[0]] = trigger[1]

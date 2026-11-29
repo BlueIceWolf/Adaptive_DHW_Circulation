@@ -63,12 +63,14 @@
           "dhw_setpoint": "Fester Warmwasser-Sollwert in °C",
           "tank_offset": "Fühlerkorrektur Speicher (K)",
           "return_offset": "Fühlerkorrektur Rücklauf (K)",
-          "outlet_offset": "Fühlerkorrektur Austritt (K)"
+          "outlet_offset": "Fühlerkorrektur Austritt (K)",
+          "use_dhw_setpoint": "Zusatzläufe am Warmwasser-Sollwert ausrichten"
         },
         "description": "Die Integration darf nur ihren eigenen Pumpenschalter für Zusatzläufe bedienen. Der Schalter muss sich auch ohne Home Assistant spätestens nach 600 Sekunden abschalten.",
         "data_description": {
           "dhw_setpoint": "Wird verwendet, wenn keine Sollwert-Entität gewählt wurde oder sie keinen gültigen Wert liefert.",
-          "dhw_setpoint_entity": "Entität mit Temperatureinheit oder ein Celsius-Wert ohne Einheit."
+          "dhw_setpoint_entity": "Entität mit Temperatureinheit oder ein Celsius-Wert ohne Einheit.",
+          "use_dhw_setpoint": "Start ab Sollwert minus 5 K. Der Rücklauf orientiert sich an der verfügbaren Temperatur. Die Temperaturüberwachung bleibt separat."
         }
       }
     },

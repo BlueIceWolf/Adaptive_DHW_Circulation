@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from statistics import mean
 
+from .controller import comfort_target
 from .demand_detection import detect
 from .learning import SLOT_SECONDS, UTC, new_profile, predict, record, week_index
 from .safety import hygiene_status, simulation
@@ -97,18 +98,35 @@ class Observer:
             self.off_at = None
             self.cooldown_origin = None
         if reading.pump is True and self.pump is False:
+            target = self._run_target(reading)
+            supply = reading.outlet if reading.outlet is not None else reading.tank
             self.run = {
                 "started": now, "ended": None, "seconds": 0,
                 "tank": reading.tank, "outlet": reading.outlet,
                 "supply": reading.outlet if reading.outlet is not None else reading.tank,
                 "return_start": reading.return_temp, "return_end": reading.return_temp,
                 "first_rise": None, "to_target": None, "inferred": reading.flow is None,
-                "estimate": estimate_runtime(self.data["runs"], reading.return_temp,
-                    reading.outlet if reading.outlet is not None else reading.tank),
-                "usable": reading.return_temp is not None
-                and reading.return_temp < self.config["return_target"],
+                "target": target,
+                "estimate": self._runtime_estimate(reading, supply),
+                "usable": reading.return_temp is not None and target is not None
+                and reading.return_temp < target,
             }
         self.pump = reading.pump
+
+    def _run_target(self, reading):
+        if self.config.get("use_dhw_setpoint"):
+            return comfort_target(reading, self.config)
+        return self.config["return_target"]
+
+    def _runtime_estimate(self, reading, supply):
+        target = self._run_target(reading)
+        if target is None:
+            return None
+        runs = self.data["runs"]
+        if not self.config.get("use_dhw_setpoint"):
+            runs = [run for run in runs if run.get("target", target) == target]
+        return estimate_runtime(runs, reading.return_temp, supply,
+                                target=target if self.config.get("use_dhw_setpoint") else None)
 
     def _update_run(self, reading, now, confidence):
         if not self.run:
@@ -119,8 +137,13 @@ class Observer:
         if reading.return_temp is None or run["return_start"] is None:
             run["usable"] = False
             return
-        if confidence or reading.heating is not False:
+        if (confidence or reading.heating is True
+                or (reading.heating is None and self.config.get("heating"))):
             run["usable"] = False
+        if reading.heating is None:
+            run["inferred"] = True
+            if reading.tank is None or run["tank"] is None or abs(reading.tank - run["tank"]) > 1:
+                run["usable"] = False
         if reading.flow is None:
             run["inferred"] = True
             if (self.config.get("flow") or reading.tank is None or run["tank"] is None
@@ -128,7 +151,8 @@ class Observer:
                 run["usable"] = False
         if run["first_rise"] is None and reading.return_temp - run["return_start"] >= 1:
             run["first_rise"] = run["seconds"]
-        if run["to_target"] is None and reading.return_temp >= self.config["return_target"]:
+        if (run["to_target"] is None and run["target"] is not None
+                and reading.return_temp >= run["target"]):
             run["to_target"] = run["seconds"]
 
     def _save_cooldown(self):
@@ -210,7 +234,7 @@ class Observer:
         cooldowns = cooldown_values(self.data["cooldowns"])
         off_seconds = round(ts - self.off_at) if self.off_at is not None else None
         supply = reading.outlet if reading.outlet is not None else reading.tank
-        lead = estimate_runtime(runs, reading.return_temp, supply)
+        lead = self._runtime_estimate(reading, supply)
         expected, crossing = (None, None)
         if self.cooldown_origin:
             origin, initial = self.cooldown_origin

@@ -11,11 +11,13 @@ def slope(before, after, seconds):
     return round((after - before) * 60 / seconds, 2)
 
 
-def estimate_runtime(runs, initial_return, supply):
+def estimate_runtime(runs, initial_return, supply, *, target=None):
     if initial_return is None or supply is None:
         return None
     verified, inferred = [], []
     for run in runs:
+        if target is not None and (run.get("target") is None or abs(run["target"] - target) > 1):
+            continue
         if run["usable"] and abs(run["supply"] - supply) <= 6:
             return_delta = abs(run["return_start"] - initial_return)
             if return_delta <= 8:

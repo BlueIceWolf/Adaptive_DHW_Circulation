@@ -45,6 +45,7 @@ def schema(title=False, limits=False):
         fields[vol.Optional("control_switch")] = selector.EntitySelector(
             selector.EntitySelectorConfig(domain="switch"))
         fields[vol.Required("direct_control_approved", default=False)] = selector.BooleanSelector()
+        fields[vol.Required("use_dhw_setpoint", default=False)] = selector.BooleanSelector()
         fields[vol.Optional("dhw_setpoint_entity")] = selector.EntitySelector(
             selector.EntitySelectorConfig(domain=["number", "input_number", "sensor"]))
         for key, (minimum, maximum, step) in {**RANGES, **OPTIONAL_NUMBERS}.items():

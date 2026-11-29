@@ -20,7 +20,7 @@ sys.modules[PACKAGE] = namespace
 
 from custom_components.adaptive_dhw_circulation.const import DEFAULTS
 from custom_components.adaptive_dhw_circulation.controller import (
-    PumpControl, automatic_trigger, control_ready, start_block,
+    PumpControl, automatic_trigger, comfort_target, control_ready, start_block,
 )
 from custom_components.adaptive_dhw_circulation.learning import predict, record, week_index
 from custom_components.adaptive_dhw_circulation.observer import Observer, Reading, initial_data
@@ -174,6 +174,25 @@ class ObserverTests(unittest.TestCase):
         self.sample(120, return_temp=56)
         self.assertFalse(self.model["runs"][0]["usable"])
 
+    def test_repeatable_weekday_pattern_predicts_an_unobserved_weekday(self):
+        for day in range(3):
+            start = START + timedelta(days=day)
+            record(self.model["profile"], start, start.timestamp(), 85, None, 28)
+        now = START + timedelta(days=3, minutes=-5)
+        predicted, chance = predict(self.model["profile"], now, timezone.utc, 28, 65)
+        self.assertEqual(predicted, START + timedelta(days=3))
+        self.assertGreater(chance, 65)
+        saturday = START + timedelta(days=5, minutes=-5)
+        predicted, _ = predict(self.model["profile"], saturday, timezone.utc, 28, 65)
+        self.assertNotEqual(predicted, START + timedelta(days=5))
+
+    def test_temperature_detection_without_heating_entity_needs_corroboration(self):
+        self.sample(0, flow=None, outlet=30, heating=None)
+        self.sample(120, flow=None, outlet=31, heating=None)
+        self.assertIsNone(self.sample(150, flow=None, outlet=35, heating=None)["demand"])
+        result = self.sample(180, flow=None, outlet=41, heating=None, tank=60.5)
+        self.assertEqual(result["confidence"], 85)
+
     def test_dst_gap_and_repeated_hour(self):
         try:
             zone = ZoneInfo("Europe/Berlin")
@@ -325,6 +344,30 @@ class PumpControlTests(unittest.TestCase):
         self.assertEqual(automatic_trigger(reading, data, self.config, START, {}), ("demand", 42))
         self.assertIsNone(automatic_trigger(reading, data, self.config, START, {"demand": 42}))
         self.assertIsNone(automatic_trigger(self.reading(presence=False), data, self.config, START, {}))
+
+    @run_with_immediate_switch_mock
+    async def test_setpoint_relative_start_and_measured_target(self):
+        reading = self.reading(tank=46, outlet=47.3, raw_outlet=47.3,
+                               return_temp=40.4, dhw_setpoint=52)
+        self.assertIsNotNone(start_block(reading, self.config, 180))
+        self.config["use_dhw_setpoint"] = True
+        self.assertIsNone(start_block(reading, self.config, 180))
+        self.assertEqual(comfort_target(reading, self.config), 44.3)
+        self.assertEqual(start_block(self.reading(outlet=47.3), self.config, 180),
+                         "Warmwasser-Sollwert fehlt")
+        await self.control.start(0, reading=reading)
+        await self.control.tick(self.reading(pump=True, outlet=48, dhw_setpoint=52,
+                                             return_temp=44.3), 2)
+        await self.control.tick(self.reading(pump=True, outlet=49, dhw_setpoint=52,
+                                             return_temp=44.3), 12)
+        self.assertEqual(self.actions, [True, False])
+        self.assertEqual(self.control.status, "Rücklaufziel erreicht")
+
+    def test_prediction_can_start_before_a_runtime_has_been_learned(self):
+        future = START + timedelta(seconds=120)
+        data = {"learning_progress": 100, "next_demand": future, "learned_runtime": None}
+        self.assertEqual(automatic_trigger(self.reading(), data, self.config, START, {}),
+                         ("prediction", future.timestamp()))
 
     def test_auto_uses_runtime_to_schedule_a_prediction(self):
         future = START + timedelta(seconds=65)

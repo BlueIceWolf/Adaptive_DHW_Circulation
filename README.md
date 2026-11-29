@@ -16,13 +16,13 @@ Wähle unter **Konfigurieren** den Warmwasseraustrittsfühler. Ist dein Pumpensi
 
 Verwende einen eigenen Schalter für Zusatzläufe. Die vorhandene Regelung muss die Pumpe weiterhin unabhängig anfordern können. Prüfe vor der Freigabe, dass das Relais den Zusatzlauf auch bei einem Ausfall von Home Assistant nach höchstens 600 Sekunden beendet. Bei Shelly heißt die Einstellung am Gerät üblicherweise **Auto off**. Die Freigabe wird beim Wechsel von der früheren Skriptsteuerung neu gesetzt.
 
-Unter **Manuell → Jetzt zirkulieren** kannst du einen Zusatzlauf starten. **Automatik** kann nach der Beobachtungszeit (standardmäßig 14 Tage) bei gemessener Entnahme oder vor einem gelernten Bedarf starten. Nach einem Neustart oder Neuladen kehrt die Integration in **Beobachtung** zurück.
+Unter **Manuell → Jetzt zirkulieren** kannst du einen Zusatzlauf starten. **Automatik** kann nach der Beobachtungszeit (standardmäßig 14 Tage) bei gemessener Entnahme oder vor einem gelernten Bedarf starten. Entnahmen lernt die Integration aus Warmwasserdurchfluss oder typischen Temperaturänderungen bei stehender Pumpe. Wiederkehrende Zeiten werden getrennt nach Wochentag sowie für Werktage und Wochenende ausgewertet. Nach einem Neustart oder Neuladen kehrt die Integration in **Beobachtung** zurück.
 
 ## Temperaturen
 
-Unter **Konfigurieren** kannst du den Warmwasser-Sollwert als Entität oder in °C hinterlegen. Der feste Wert dient als Ersatz, falls die Sollwert-Entität keinen gültigen Wert liefert. Der Sensor **Temperaturempfehlung** zeigt, wie der Sollwert zu den Grenzwerten passt. Ein zu niedriger Sollwert sperrt Zusatzstarts. Für die Zirkulation prüft die Integration weiterhin die gemessene Austrittstemperatur.
+Unter **Konfigurieren** kannst du den Warmwasser-Sollwert als Entität oder in °C hinterlegen. Der feste Wert dient als Ersatz, falls die Sollwert-Entität keinen gültigen Wert liefert. Der Sensor **Temperaturempfehlung** zeigt, wie der Sollwert zu den Grenzwerten passt. Aktiviere **Zusatzläufe am Warmwasser-Sollwert ausrichten**, wenn die Anlage beispielsweise mit 52 °C Soll läuft. Dann ist ein Zusatzstart ab 47 °C gemessenem Austritt möglich. Das Rücklaufziel liegt höchstens bei Sollwert minus 5 K und mindestens 3 K unter dem Austritt beim Start. Die Temperaturüberwachung verwendet weiter ihre eigenen Prüfgrenzen.
 
-Für Zusatzläufe gelten mindestens 60 °C am Austritt und 55 °C als Rücklaufziel. Bei einer bekannten Fühlerabweichung kannst du Speicher, Austritt und Rücklauf jeweils um bis zu ±2 K korrigieren. Das Rücklaufziel muss vor der Abschaltung mindestens acht Sekunden anliegen. Der kleine Temperaturabstand vor einem erneuten Start reduziert Schalten knapp am Ziel.
+Ohne diese Option gelten für Zusatzläufe die festen Grenzen von mindestens 60 °C am Austritt und 55 °C als Rücklaufziel. Bei einer bekannten Fühlerabweichung kannst du Speicher, Austritt und Rücklauf jeweils um bis zu ±2 K korrigieren. Das Rücklaufziel muss vor der Abschaltung mindestens acht Sekunden anliegen. Der kleine Temperaturabstand vor einem erneuten Start reduziert Schalten knapp am Ziel.
 
 ## Dashboard
 
