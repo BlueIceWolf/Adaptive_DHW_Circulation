@@ -1,0 +1,19 @@
+"""Adaptive hot-water circulation configuration."""
+
+DOMAIN = "adaptive_dhw_circulation"
+DEFAULTS = {
+    "outlet_floor": 60,
+    "return_floor": 55,
+    "return_target": 55,
+    "max_age": 300,
+    "min_run": 30,
+    "max_run": 600,
+    "min_pause": 180,
+    "max_pause": 0,
+    "flow_threshold": 0.4,
+    "half_life": 28,
+    "observe_days": 14,
+    "prediction_threshold": 65,
+}
+TEMPERATURE_KEYS = ("tank", "return", "outlet", "room", "outdoor")
+INPUT_KEYS = (*TEMPERATURE_KEYS, "pump", "flow", "heating", "presence", "power")

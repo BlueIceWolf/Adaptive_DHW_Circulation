@@ -1,0 +1,30 @@
+"""Provide a local export through Home Assistant diagnostics."""
+
+from copy import deepcopy
+from datetime import datetime, timezone
+
+from homeassistant.helpers import entity_registry as er
+
+from .learning import probability
+
+
+async def async_get_config_entry_diagnostics(hass, entry):
+    coordinator = entry.runtime_data
+    model = deepcopy(coordinator.observer.data)
+    now = datetime.now(timezone.utc).timestamp()
+    half_life = coordinator.settings["half_life"]
+    prefix = f"{entry.entry_id}_"
+    entities = {
+        item.unique_id.removeprefix(prefix): item.entity_id
+        for item in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+        if item.unique_id.startswith(prefix)
+    }
+    return {
+        "entities": entities,
+        "mode": coordinator.mode,
+        "limits": {key: value for key, value in coordinator.settings.items()
+                   if isinstance(value, (int, float))},
+        "timezone": str(coordinator.zone),
+        "matrix_percent": [probability(cell, now, half_life) for cell in model["profile"]],
+        "model": model,
+    }

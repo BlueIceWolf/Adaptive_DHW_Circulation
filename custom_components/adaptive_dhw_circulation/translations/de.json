@@ -1,0 +1,176 @@
+{
+  "title": "Adaptive DHW Circulation",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Zirkulationskreis beobachten",
+        "description": "Wähle die vorhandenen Messwerte und das Pumpensignal.",
+        "data": {
+          "title": "Name des Zirkulationskreises",
+          "tank": "Warmwasserspeicher",
+          "return": "Zirkulationsrücklauf",
+          "pump": "Pumpensignal",
+          "outlet": "Warmwasseraustritt",
+          "flow": "Warmwasservolumenstrom",
+          "pump_feedback": "Tatsächlicher Pumpenstatus",
+          "heating": "Warmwasserbereitung läuft",
+          "room": "Temperatur im Heizungsraum",
+          "outdoor": "Außentemperatur",
+          "presence": "Anwesenheit",
+          "power": "Elektrische Pumpenleistung"
+        }
+      }
+    },
+    "error": {
+      "feedback_required": "Wähle bei einem Skript zusätzlich den tatsächlichen Pumpenstatus.",
+      "duplicate_temperature": "Wähle für jede Temperatur einen eigenen Fühler."
+    },
+    "abort": {
+      "already_configured": "Dieser Kreis wird bereits beobachtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Beobachtung einstellen",
+        "data": {
+          "tank": "Warmwasserspeicher",
+          "return": "Zirkulationsrücklauf",
+          "pump": "Pumpensignal",
+          "outlet": "Warmwasseraustritt",
+          "flow": "Warmwasservolumenstrom",
+          "pump_feedback": "Tatsächlicher Pumpenstatus",
+          "heating": "Warmwasserbereitung läuft",
+          "room": "Temperatur im Heizungsraum",
+          "outdoor": "Außentemperatur",
+          "presence": "Anwesenheit",
+          "power": "Elektrische Pumpenleistung",
+          "outlet_floor": "Prüfgrenze am Austritt (°C)",
+          "return_floor": "Prüfgrenze am Rücklauf (°C)",
+          "return_target": "Rücklaufziel für die Simulation (°C)",
+          "max_age": "Maximales Messwertalter (s)",
+          "min_run": "Mindestlaufzeit der Simulation (s)",
+          "max_run": "Prüfgrenze Pumpenlaufzeit (s)",
+          "min_pause": "Mindestpause der Simulation (s)",
+          "max_pause": "Prüfgrenze Pumpenpause (s), 0 = deaktiviert",
+          "flow_threshold": "Mindestfluss für Entnahme (l/min)",
+          "half_life": "Halbwertszeit der Lernwerte (Tage)",
+          "observe_days": "Beobachtungszeitraum (Tage)",
+          "prediction_threshold": "Mindestwahrscheinlichkeit für Prognose (%)"
+        }
+      }
+    },
+    "error": {
+      "feedback_required": "Wähle bei einem Skript zusätzlich den tatsächlichen Pumpenstatus.",
+      "duplicate_temperature": "Wähle für jede Temperatur einen eigenen Fühler.",
+      "invalid_limits": "Prüfe die Reihenfolge der Temperatur- und Zeitgrenzen."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Betriebszustand"
+      },
+      "reason": {
+        "name": "Simulierte Entscheidung"
+      },
+      "tank": {
+        "name": "Speicher"
+      },
+      "outlet": {
+        "name": "Warmwasseraustritt"
+      },
+      "return": {
+        "name": "Zirkulationsrücklauf"
+      },
+      "difference": {
+        "name": "Temperaturdifferenz"
+      },
+      "return_rate": {
+        "name": "Änderung am Rücklauf"
+      },
+      "confidence": {
+        "name": "Sicherheit der Erkennung"
+      },
+      "runtime": {
+        "name": "Aktuelle Laufzeit"
+      },
+      "last_runtime": {
+        "name": "Letzte Laufzeit"
+      },
+      "avg_runtime": {
+        "name": "Mittlere Laufzeit"
+      },
+      "last_estimate": {
+        "name": "Erwartete Dauer beim letzten Start"
+      },
+      "learned_runtime": {
+        "name": "Gelernte Laufzeit"
+      },
+      "today_runtime": {
+        "name": "Pumpenlaufzeit heute"
+      },
+      "week_runtime": {
+        "name": "Pumpenlaufzeit diese Woche"
+      },
+      "today_starts": {
+        "name": "Pumpenstarts heute"
+      },
+      "today_draws": {
+        "name": "Entnahmen heute"
+      },
+      "next_demand": {
+        "name": "Erwarteter Warmwasserbedarf"
+      },
+      "probability": {
+        "name": "Wahrscheinlichkeit"
+      },
+      "cooling_rate": {
+        "name": "Auskühlgeschwindigkeit"
+      },
+      "expected_return": {
+        "name": "Erwarteter Rücklauf"
+      },
+      "minutes_to_floor": {
+        "name": "Zeit bis zur Rücklaufgrenze"
+      },
+      "learning_progress": {
+        "name": "Beobachtungszeit"
+      },
+      "learning_samples": {
+        "name": "Verwertbare Zeitfenster"
+      },
+      "learned_runs": {
+        "name": "Verwertbare Pumpenläufe"
+      },
+      "hygiene": {
+        "name": "Temperaturüberwachung"
+      }
+    },
+    "binary_sensor": {
+      "pump": {
+        "name": "Zirkulationspumpe"
+      },
+      "demand": {
+        "name": "Warmwasserentnahme"
+      },
+      "fault": {
+        "name": "Störung"
+      }
+    },
+    "select": {
+      "mode": {
+        "name": "Betriebsmodus",
+        "state": {
+          "off": "Aus",
+          "observe": "Beobachtung"
+        }
+      }
+    },
+    "button": {
+      "reset": {
+        "name": "Lernwerte zurücksetzen"
+      }
+    }
+  }
+}

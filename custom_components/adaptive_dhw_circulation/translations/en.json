@@ -1,0 +1,176 @@
+{
+  "title": "Adaptive DHW Circulation",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Watch a circulation circuit",
+        "description": "Pick the existing signals. The integration will observe their values.",
+        "data": {
+          "title": "Circulation circuit name",
+          "tank": "Hot-water tank temperature",
+          "return": "Circulation return temperature",
+          "pump": "Pump signal",
+          "outlet": "Hot-water outlet temperature",
+          "flow": "Hot-water flow",
+          "pump_feedback": "Actual pump status",
+          "heating": "Water heating active",
+          "room": "Plant room temperature",
+          "outdoor": "Outdoor temperature",
+          "presence": "Presence",
+          "power": "Pump power"
+        }
+      }
+    },
+    "error": {
+      "feedback_required": "Select a separate pump status for a script.",
+      "duplicate_temperature": "Choose a distinct sensor for each temperature."
+    },
+    "abort": {
+      "already_configured": "This circuit is already observed."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Observation settings",
+        "data": {
+          "tank": "Hot-water tank temperature",
+          "return": "Circulation return temperature",
+          "pump": "Pump signal",
+          "outlet": "Hot-water outlet temperature",
+          "flow": "Hot-water flow",
+          "pump_feedback": "Actual pump status",
+          "heating": "Water heating active",
+          "room": "Plant room temperature",
+          "outdoor": "Outdoor temperature",
+          "presence": "Presence",
+          "power": "Pump power",
+          "outlet_floor": "Outlet review threshold (°C)",
+          "return_floor": "Return review threshold (°C)",
+          "return_target": "Simulated return target (°C)",
+          "max_age": "Maximum measurement age (s)",
+          "min_run": "Simulated minimum runtime (s)",
+          "max_run": "Runtime review threshold (s)",
+          "min_pause": "Simulated minimum pause (s)",
+          "max_pause": "Off-time review threshold (s), 0 = disabled",
+          "flow_threshold": "Minimum draw flow (L/min)",
+          "half_life": "Learning half-life (days)",
+          "observe_days": "Observation period (days)",
+          "prediction_threshold": "Minimum forecast probability (%)"
+        }
+      }
+    },
+    "error": {
+      "feedback_required": "Select a separate pump status for a script.",
+      "duplicate_temperature": "Choose a distinct sensor for each temperature.",
+      "invalid_limits": "Review the order of the limits."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Operating state"
+      },
+      "reason": {
+        "name": "Simulated decision"
+      },
+      "tank": {
+        "name": "Tank"
+      },
+      "outlet": {
+        "name": "Hot-water outlet"
+      },
+      "return": {
+        "name": "Circulation return"
+      },
+      "difference": {
+        "name": "Temperature difference"
+      },
+      "return_rate": {
+        "name": "Return temperature rate"
+      },
+      "confidence": {
+        "name": "Detection confidence"
+      },
+      "runtime": {
+        "name": "Current runtime"
+      },
+      "last_runtime": {
+        "name": "Last runtime"
+      },
+      "avg_runtime": {
+        "name": "Mean runtime"
+      },
+      "last_estimate": {
+        "name": "Expected duration at last start"
+      },
+      "learned_runtime": {
+        "name": "Learned runtime"
+      },
+      "today_runtime": {
+        "name": "Pump runtime today"
+      },
+      "week_runtime": {
+        "name": "Pump runtime this week"
+      },
+      "today_starts": {
+        "name": "Pump starts today"
+      },
+      "today_draws": {
+        "name": "Draws today"
+      },
+      "next_demand": {
+        "name": "Expected hot-water demand"
+      },
+      "probability": {
+        "name": "Probability"
+      },
+      "cooling_rate": {
+        "name": "Cooling rate"
+      },
+      "expected_return": {
+        "name": "Expected return temperature"
+      },
+      "minutes_to_floor": {
+        "name": "Time to return threshold"
+      },
+      "learning_progress": {
+        "name": "Observation period"
+      },
+      "learning_samples": {
+        "name": "Usable time slots"
+      },
+      "learned_runs": {
+        "name": "Usable pump runs"
+      },
+      "hygiene": {
+        "name": "Temperature monitoring"
+      }
+    },
+    "binary_sensor": {
+      "pump": {
+        "name": "Circulation pump"
+      },
+      "demand": {
+        "name": "Hot-water draw"
+      },
+      "fault": {
+        "name": "Fault"
+      }
+    },
+    "select": {
+      "mode": {
+        "name": "Mode",
+        "state": {
+          "off": "Off",
+          "observe": "Observation"
+        }
+      }
+    },
+    "button": {
+      "reset": {
+        "name": "Reset learning data"
+      }
+    }
+  }
+}
