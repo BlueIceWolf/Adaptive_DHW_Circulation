@@ -2,9 +2,9 @@
 
 Warmwasserzirkulation in Home Assistant beobachten und bei Bedarf einen zusätzlichen Pumpenlauf starten. Die Integration lernt aus Entnahmen und Pumpenläufen.
 
-## Installation
+[![Im Home Assistant Marketplace installieren](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=BlueIceWolf&repository=Adaptive_DHW_Circulation&category=integration)
 
-[Im Home Assistant Marketplace öffnen](https://my.home-assistant.io/redirect/hacs_repository/?owner=BlueIceWolf&repository=Adaptive_DHW_Circulation&category=integration)
+## Installation
 
 Falls der Link nicht klappt, füge `https://github.com/BlueIceWolf/Adaptive_DHW_Circulation` im Marketplace über **Aus Link hinzufügen** oder in HACS unter **Benutzerdefinierte Repositories** als **Integration** hinzu.
 
