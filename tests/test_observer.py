@@ -192,8 +192,8 @@ class ObserverTests(unittest.TestCase):
         self.assertNotEqual(first.utcoffset(), second.utcoffset())
 
 
-def run_with_immediate_script_mock(test):
-    """The fake script completes immediately, so no event loop or sockets are needed."""
+def run_with_immediate_switch_mock(test):
+    """The fake switch completes immediately, so no event loop or sockets are needed."""
     @wraps(test)
     def run(self):
         with closing(test(self)) as coroutine:
@@ -201,7 +201,7 @@ def run_with_immediate_script_mock(test):
                 coroutine.send(None)
             except StopIteration:
                 return
-        self.fail("The fake script unexpectedly suspended")
+        self.fail("The fake switch unexpectedly suspended")
     return run
 
 
@@ -209,23 +209,22 @@ class PumpControlTests(unittest.TestCase):
     def setUp(self):
         self.actions = []
         self.config = {
-            **DEFAULTS, "control_approved": True, "outlet": "sensor.outlet",
-            "start_request": "script.start", "stop_request": "script.stop",
+            **DEFAULTS, "direct_control_approved": True, "outlet": "sensor.outlet",
             "pump": "switch.feedback", "min_run": 10,
         }
         self.control = PumpControl(self.config, self.invoke)
         self.failed_action = None
 
-    async def invoke(self, name, data):
-        self.actions.append((name, data))
-        if name == self.failed_action:
-            raise RuntimeError("simulated script failure")
+    async def invoke(self, enabled):
+        self.actions.append(enabled)
+        if enabled is self.failed_action:
+            raise RuntimeError("simulated switch failure")
 
     @staticmethod
     def reading(**changes):
         return Reading(**({"tank": 62, "outlet": 61, "return_temp": 42, "pump": False} | changes))
 
-    @run_with_immediate_script_mock
+    @run_with_immediate_switch_mock
     async def test_stop_at_target_after_confirmed_minimum_runtime(self):
         await self.control.start(0)
         await self.control.tick(self.reading(pump=True, return_temp=56), 8)
@@ -234,11 +233,21 @@ class PumpControlTests(unittest.TestCase):
         await self.control.tick(self.reading(pump=True, return_temp=56), 18)
         self.assertIsNone(self.control.request)
         self.assertEqual(self.control.status, "Rücklaufziel erreicht")
-        self.assertEqual(self.actions, [
-            ("start_request", {"duration_seconds": 600}), ("stop_request", {}),
-        ])
+        self.assertEqual(self.actions, [True, False])
 
-    @run_with_immediate_script_mock
+    @run_with_immediate_switch_mock
+    async def test_temperature_spike_does_not_stop_pump(self):
+        await self.control.start(0)
+        await self.control.tick(self.reading(pump=True), 2)
+        await self.control.tick(self.reading(pump=True, return_temp=55.2), 14)
+        await self.control.tick(self.reading(pump=True, return_temp=54.9), 18)
+        await self.control.tick(self.reading(pump=True, return_temp=55.2), 20)
+        await self.control.tick(self.reading(pump=True, return_temp=55.1), 26)
+        self.assertIsNotNone(self.control.request)
+        await self.control.tick(self.reading(pump=True, return_temp=55.1), 28)
+        self.assertEqual(self.actions, [True, False])
+
+    @run_with_immediate_switch_mock
     async def test_missing_or_lost_feedback_releases_request(self):
         await self.control.start(0)
         await self.control.tick(self.reading(), 19)
@@ -251,7 +260,7 @@ class PumpControlTests(unittest.TestCase):
         self.assertIsNone(self.control.request)
         self.assertEqual(self.control.status, "Keine Pumpenrückmeldung")
 
-    @run_with_immediate_script_mock
+    @run_with_immediate_switch_mock
     async def test_hard_duration_limit_and_invalid_sensor(self):
         self.config["max_run"] = 900
         await self.control.start(0)
@@ -260,39 +269,47 @@ class PumpControlTests(unittest.TestCase):
         await self.control.start(900)
         await self.control.tick(self.reading(pump=True, return_temp=None), 901)
         self.assertIsNone(self.control.request)
-        self.assertEqual(self.actions.count(("stop_request", {})), 2)
+        self.assertEqual(self.actions.count(False), 2)
 
-    @run_with_immediate_script_mock
+    @run_with_immediate_switch_mock
     async def test_failed_start_cancels_and_locks(self):
-        self.failed_action = "start_request"
+        self.failed_action = True
         await self.control.start(0)
         await self.control.start(8)
         self.assertTrue(self.control.locked)
         self.assertEqual(len(self.actions), 2)
-        self.assertEqual(self.actions[-1], ("stop_request", {}))
+        self.assertEqual(self.actions[-1], False)
 
-    @run_with_immediate_script_mock
+    @run_with_immediate_switch_mock
     async def test_failed_stop_retries_only_three_times_and_disables_starts(self):
         await self.control.start(0)
-        self.failed_action = "stop_request"
+        self.failed_action = False
         await self.control.release("Betriebsmodus gewechselt")
         for second in (10, 12, 14, 16):
             await self.control.tick(self.reading(), second)
-        self.assertEqual(self.actions.count(("stop_request", {})), 3)
+        self.assertEqual(self.actions.count(False), 3)
         self.assertTrue(self.control.locked)
         self.assertIsNone(self.control.request)
         await self.control.start(20)
         self.assertEqual(len(self.actions), 4)
 
-    @run_with_immediate_script_mock
+    @run_with_immediate_switch_mock
     async def test_release_without_owned_request_does_not_call_stop(self):
         await self.control.release("Betriebsmodus gewechselt")
         self.assertEqual(self.actions, [])
 
     def test_approval_and_start_conditions(self):
         self.assertTrue(control_ready(self.config))
-        self.assertFalse(control_ready({**self.config, "control_approved": False}))
-        self.assertFalse(control_ready({**self.config, "stop_request": "script.start"}))
+        self.assertFalse(control_ready({**self.config, "direct_control_approved": False}))
+        self.assertFalse(control_ready({**self.config, "pump": "binary_sensor.running"}))
+        self.assertTrue(control_ready({**self.config, "pump": "binary_sensor.running",
+                                      "control_switch": "switch.auxiliary"}))
+        self.assertFalse(control_ready({**self.config, "direct_control_approved": False,
+                                       "control_approved": True}))
+        self.assertEqual(start_block(self.reading(dhw_setpoint=52), self.config, 180),
+                         "Warmwasser-Sollwert unter der Austrittsgrenze")
+        self.assertIsNotNone(start_block(self.reading(raw_outlet=59), self.config, 180))
+        self.assertIsNotNone(start_block(self.reading(return_temp=54.8), self.config, 180))
         self.assertIsNone(start_block(self.reading(), self.config, 180))
         self.assertIsNotNone(start_block(self.reading(outlet=59), self.config, 180))
         self.assertIsNotNone(start_block(self.reading(return_temp=55), self.config, 180))

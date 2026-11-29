@@ -6,7 +6,7 @@ from homeassistant import config_entries
 from homeassistant.helpers import selector
 
 from .const import DEFAULTS, DOMAIN, TEMPERATURE_KEYS
-from .controller import MAX_CONTROL_RUN, control_ready
+from .controller import MAX_CONTROL_RUN, control_ready, control_switch
 
 SENSORS = {
     **dict.fromkeys(TEMPERATURE_KEYS, ["sensor"]),
@@ -18,8 +18,10 @@ SENSORS = {
     "power": ["sensor"],
 }
 REQUIRED = {"tank", "return", "pump"}
-CONTROL_KEYS = ("start_request", "stop_request")
+OPTIONAL_NUMBERS = {"dhw_setpoint": (30, 80, 0.5)}
 RANGES = {
+    "tank_offset": (-2, 2, 0.1), "outlet_offset": (-2, 2, 0.1),
+    "return_offset": (-2, 2, 0.1),
     "outlet_floor": (40, 80, 1), "return_floor": (35, 80, 1),
     "return_target": (35, 80, 1), "max_age": (30, 3600, 1),
     "min_run": (5, 900, 1), "max_run": (10, 3600, 1),
@@ -40,12 +42,14 @@ def schema(title=False, limits=False):
         ]
         fields[field(key)] = selector.EntitySelector(selector.EntitySelectorConfig(filter=filters))
     if limits:
-        for key in CONTROL_KEYS:
-            fields[vol.Optional(key)] = selector.EntitySelector(
-                selector.EntitySelectorConfig(domain="script"))
-        fields[vol.Required("control_approved", default=False)] = selector.BooleanSelector()
-        for key, (minimum, maximum, step) in RANGES.items():
-            fields[vol.Required(key)] = selector.NumberSelector(selector.NumberSelectorConfig(
+        fields[vol.Optional("control_switch")] = selector.EntitySelector(
+            selector.EntitySelectorConfig(domain="switch"))
+        fields[vol.Required("direct_control_approved", default=False)] = selector.BooleanSelector()
+        fields[vol.Optional("dhw_setpoint_entity")] = selector.EntitySelector(
+            selector.EntitySelectorConfig(domain=["number", "input_number", "sensor"]))
+        for key, (minimum, maximum, step) in {**RANGES, **OPTIONAL_NUMBERS}.items():
+            field = vol.Optional if key in OPTIONAL_NUMBERS else vol.Required
+            fields[field(key)] = selector.NumberSelector(selector.NumberSelectorConfig(
                 min=minimum, max=maximum, step=step, mode=selector.NumberSelectorMode.BOX,
             ))
     return vol.Schema(fields)
@@ -91,19 +95,17 @@ class CirculationConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 class CirculationOptionsFlow(config_entries.OptionsFlowWithReload):
     def _control_errors(self, values):
-        if not values.get("control_approved"):
+        if not values.get("direct_control_approved"):
             return {}
         if not control_ready(values) or values["min_run"] > MAX_CONTROL_RUN:
             return {"base": "invalid_control"}
-        scripts = {values[key] for key in CONTROL_KEYS}
-        pump = values.get("pump_feedback") or values["pump"]
+        channels = {control_switch(values), values.get("pump_feedback") or values["pump"]}
         for entry in self.hass.config_entries.async_entries(DOMAIN):
             if entry.entry_id == self.config_entry.entry_id:
                 continue
             config = {**entry.data, **entry.options}
-            if control_ready(config) and (
-                scripts.intersection(config[key] for key in CONTROL_KEYS)
-                or pump == (config.get("pump_feedback") or config.get("pump"))
+            if control_ready(config) and channels.intersection(
+                {control_switch(config), config.get("pump_feedback") or config.get("pump")}
             ):
                 return {"base": "duplicate_control"}
         return {}
@@ -115,7 +117,8 @@ class CirculationOptionsFlow(config_entries.OptionsFlowWithReload):
             if not errors:
                 # Store explicit empties so a removed optional input stays removed.
                 return self.async_create_entry(
-                    data={**dict.fromkeys((*SENSORS, *CONTROL_KEYS)), **user_input},
+                    data={**dict.fromkeys((*SENSORS, "control_switch", "dhw_setpoint_entity",
+                                         *OPTIONAL_NUMBERS)), **user_input},
                 )
         values = user_input or {**DEFAULTS, **self.config_entry.data, **self.config_entry.options}
         return self.async_show_form(

@@ -57,19 +57,27 @@
           "half_life": "Halbwertszeit der Lernwerte (Tage)",
           "observe_days": "Beobachtungszeitraum (Tage)",
           "prediction_threshold": "Mindestwahrscheinlichkeit für Prognose (%)",
-          "start_request": "Skript für Zusatzlauf starten",
-          "stop_request": "Skript für Zusatzlauf beenden",
-          "control_approved": "Anlage geprüft, vorhandene Regelung und unabhängige Laufzeitbegrenzung bestätigt"
+          "control_switch": "Pumpenschalter (optional, wenn das Pumpensignal ein Schalter ist)",
+          "direct_control_approved": "Pumpenschalter und seine automatische Abschaltung geprüft",
+          "dhw_setpoint_entity": "Warmwasser-Sollwert als Entität",
+          "dhw_setpoint": "Fester Warmwasser-Sollwert in °C",
+          "tank_offset": "Fühlerkorrektur Speicher (K)",
+          "return_offset": "Fühlerkorrektur Rücklauf (K)",
+          "outlet_offset": "Fühlerkorrektur Austritt (K)"
         },
-        "description": "Die Skripte dürfen nur eine separate Zusatzanforderung setzen und löschen. Das Startskript bekommt duration_seconds. Die Zusatzanforderung muss auch ohne Home Assistant zeitlich begrenzt sein."
+        "description": "Die Integration darf nur ihren eigenen Pumpenschalter für Zusatzläufe bedienen. Der Schalter muss sich auch ohne Home Assistant spätestens nach 600 Sekunden abschalten.",
+        "data_description": {
+          "dhw_setpoint": "Wird verwendet, wenn keine Sollwert-Entität gewählt wurde oder sie keinen gültigen Wert liefert.",
+          "dhw_setpoint_entity": "Entität mit Temperatureinheit oder ein Celsius-Wert ohne Einheit."
+        }
       }
     },
     "error": {
       "feedback_required": "Wähle bei einem Skript zusätzlich den tatsächlichen Pumpenstatus.",
       "duplicate_temperature": "Wähle für jede Temperatur einen eigenen Fühler.",
       "invalid_limits": "Prüfe die Reihenfolge der Temperatur- und Zeitgrenzen.",
-      "invalid_control": "Für die Freigabe sind der Austrittsfühler, zwei getrennte Skripte und eine Mindestlaufzeit bis 600 Sekunden erforderlich.",
-      "duplicate_control": "Pumpenrückmeldung oder Skript wird bereits für einen anderen Kreis verwendet."
+      "invalid_control": "Wähle einen Warmwasseraustrittsfühler und einen Pumpenschalter. Die Mindestlaufzeit darf höchstens 600 Sekunden betragen.",
+      "duplicate_control": "Der Pumpenschalter oder die Pumpenrückmeldung wird bereits für einen anderen Kreis verwendet."
     }
   },
   "entity": {
@@ -154,6 +162,12 @@
       },
       "control_status": {
         "name": "Pumpenansteuerung"
+      },
+      "dhw_setpoint": {
+        "name": "Warmwasser-Sollwert"
+      },
+      "temperature_advice": {
+        "name": "Temperaturempfehlung"
       }
     },
     "binary_sensor": {

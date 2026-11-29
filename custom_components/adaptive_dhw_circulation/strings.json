@@ -57,19 +57,27 @@
           "half_life": "Learning half-life (days)",
           "observe_days": "Observation period (days)",
           "prediction_threshold": "Minimum forecast probability (%)",
-          "start_request": "Script to start supplementary run",
-          "stop_request": "Script to end supplementary run",
-          "control_approved": "Installation reviewed, existing control and independent runtime limit confirmed"
+          "control_switch": "Pump switch (optional when the pump signal is a switch)",
+          "direct_control_approved": "Pump switch and its independent auto-off verified",
+          "dhw_setpoint_entity": "Hot-water setpoint entity",
+          "dhw_setpoint": "Fixed hot-water setpoint in °C",
+          "tank_offset": "Tank sensor offset (K)",
+          "return_offset": "Return sensor offset (K)",
+          "outlet_offset": "Outlet sensor offset (K)"
         },
-        "description": "Scripts must only set and clear a separate supplementary request. The start script receives duration_seconds. The request must expire independently of Home Assistant."
+        "description": "The integration may only operate its own switch for supplementary runs. The switch must turn itself off within 600 seconds, including when Home Assistant is offline.",
+        "data_description": {
+          "dhw_setpoint": "Used when no setpoint entity is selected or it has no valid value.",
+          "dhw_setpoint_entity": "Entity with a temperature unit or a Celsius value without a unit."
+        }
       }
     },
     "error": {
       "feedback_required": "Select a separate pump status for a script.",
       "duplicate_temperature": "Choose a distinct sensor for each temperature.",
       "invalid_limits": "Review the order of the limits.",
-      "invalid_control": "Approval requires the outlet sensor, two distinct scripts, and a minimum runtime no greater than 600 seconds.",
-      "duplicate_control": "Pump feedback or a script is already used to control another circuit."
+      "invalid_control": "Select an outlet temperature sensor and pump switch. Minimum runtime must not exceed 600 seconds.",
+      "duplicate_control": "The pump switch or feedback is already used for another circuit."
     }
   },
   "entity": {
@@ -154,6 +162,12 @@
       },
       "control_status": {
         "name": "Pump control"
+      },
+      "dhw_setpoint": {
+        "name": "Hot-water setpoint"
+      },
+      "temperature_advice": {
+        "name": "Temperature guidance"
       }
     },
     "binary_sensor": {

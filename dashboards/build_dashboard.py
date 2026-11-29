@@ -21,6 +21,9 @@ def dashboard(entities, apexcharts):
                          ("learning_progress", "learning_samples", "today_draws",
                           "today_runtime", "week_runtime", "today_starts", "cooling_rate")]),
     ]
+    for key in ("dhw_setpoint", "temperature_advice"):
+        if key in entities:
+            groups[0][1].append(card("entity", key))
     circulation = groups[1][1]
     if "control_status" in entities:
         circulation.append(card("entity", "control_status"))

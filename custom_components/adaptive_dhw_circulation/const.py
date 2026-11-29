@@ -3,6 +3,9 @@
 DOMAIN = "adaptive_dhw_circulation"
 DEFAULTS = {
     "outlet_floor": 60,
+    "tank_offset": 0,
+    "outlet_offset": 0,
+    "return_offset": 0,
     "return_floor": 55,
     "return_target": 55,
     "max_age": 300,

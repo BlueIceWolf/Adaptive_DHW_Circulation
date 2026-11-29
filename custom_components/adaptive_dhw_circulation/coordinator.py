@@ -21,7 +21,7 @@ from homeassistant.util import dt as dt_util
 from .const import DEFAULTS, DOMAIN, INPUT_KEYS
 from .controller import (
     ACTIVE_MODES, MIN_CONTROL_PAUSE, PumpControl, automatic_trigger,
-    control_ready, start_block,
+    control_ready, control_switch, start_block, temperature_advice,
 )
 from .observer import Observer, Reading, initial_data
 
@@ -40,11 +40,13 @@ class CirculationCoordinator(DataUpdateCoordinator):
         self.removers = []
         self.save_lock = asyncio.Lock()
         self.control_lock = asyncio.Lock()
-        self.control = PumpControl(self.settings, self._call_script)
+        self.control = PumpControl(self.settings, self._set_pump_switch)
         self.control_closed = False
         self.revision = hashlib.sha256(json.dumps({
             key: self.settings.get(key) for key in
-            (*INPUT_KEYS, "pump_feedback", "return_target", "flow_threshold", "max_age")
+            (*INPUT_KEYS, "pump_feedback", "return_target", "flow_threshold", "max_age",
+             *(key for key in ("tank_offset", "outlet_offset", "return_offset")
+               if self.settings[key]))
         }, sort_keys=True).encode()).hexdigest()
 
     async def async_initialize(self):
@@ -97,6 +99,8 @@ class CirculationCoordinator(DataUpdateCoordinator):
         data["status"] = {"manual": "Manuell", "automatic": "Automatik"}.get(
             self.mode, "Beobachtung")
         data["control_status"] = self._control_status(data)
+        data["dhw_setpoint"] = reading.dhw_setpoint
+        data["temperature_advice"] = temperature_advice(self.settings, reading.dhw_setpoint)
         self.async_set_updated_data(data)
 
     def _read(self, now):
@@ -104,12 +108,12 @@ class CirculationCoordinator(DataUpdateCoordinator):
             entity_id = self.settings.get(key)
             return self.hass.states.get(entity_id) if entity_id else None
 
-        def number(key, units):
+        def number(key, units, *, max_age=True):
             state = state_for(key)
             if state is None or state.state in {"unknown", "unavailable"}:
                 return None
             age = (now - state.last_reported).total_seconds()
-            if age > self.settings["max_age"]:
+            if max_age and age > self.settings["max_age"]:
                 return None
             unit = state.attributes.get("unit_of_measurement")
             if unit not in units:
@@ -139,10 +143,19 @@ class CirculationCoordinator(DataUpdateCoordinator):
         flow_units = {"L/min": identity, "l/min": identity,
                       "L/h": lambda value: value / 60, "l/h": lambda value: value / 60,
                       "m³/h": lambda value: value * 1000 / 60}
+        def corrected(value, key):
+            return round(value + self.settings[key], 2) if value is not None else None
+
         flow = number("flow", flow_units)
+        outlet = number("outlet", temp_units)
+        setpoint = number("dhw_setpoint_entity", {**temp_units, None: identity}, max_age=False)
+        if setpoint is None or not 30 <= setpoint <= 80:
+            setpoint = self.settings.get("dhw_setpoint")
         return Reading(
-            tank=number("tank", temp_units), return_temp=number("return", temp_units),
-            outlet=number("outlet", temp_units), flow=flow if flow is not None and flow >= 0 else None,
+            tank=corrected(number("tank", temp_units), "tank_offset"),
+            return_temp=corrected(number("return", temp_units), "return_offset"),
+            outlet=corrected(outlet, "outlet_offset"), raw_outlet=outlet,
+            dhw_setpoint=setpoint, flow=flow if flow is not None and flow >= 0 else None,
             pump=boolean("pump_feedback" if self.settings.get("pump_feedback") else "pump"),
             command=boolean("pump") if not self.settings["pump"].startswith("script.") else None,
             heating=boolean("heating"), presence=boolean("presence"),
@@ -152,12 +165,14 @@ class CirculationCoordinator(DataUpdateCoordinator):
 
     def _control_status(self, data=None):
         if self.control.locked:
-            return f"Ansteuerung gesperrt · {self.control.status or 'Skriptfehler'}"
+            return f"Ansteuerung gesperrt · {self.control.status or 'Schaltfehler'}"
         data = data if data is not None else (self.data or {})
         if self.mode == "automatic" and data.get("learning_progress", 0) < 100:
             return "Beobachtungszeit läuft"
         if self.mode in ACTIVE_MODES:
             return self.control.status or "Bereit für Zusatzlauf"
+        if not control_ready(self.settings):
+            return "Pumpenansteuerung unter Konfigurieren einrichten"
         return "Ansteuerung aus"
 
     def _publish_control(self):
@@ -165,14 +180,19 @@ class CirculationCoordinator(DataUpdateCoordinator):
         if self.data.get("control_status") != status:
             self.async_set_updated_data({**self.data, "control_status": status})
 
-    async def _call_script(self, key, data):
-        entity_id = self.settings[key]
-        _, service = entity_id.split(".", 1)
+    async def _set_pump_switch(self, enabled):
+        entity_id = control_switch(self.settings)
+        service = "turn_on" if enabled else "turn_off"
         try:
             async with asyncio.timeout(8):
-                await self.hass.services.async_call("script", service, data, blocking=True)
+                await self.hass.services.async_call(
+                    "switch", service, {"entity_id": entity_id}, blocking=True,
+                )
+                if not enabled:
+                    while not self.hass.states.is_state(entity_id, "off"):
+                        await asyncio.sleep(0.25)
         except Exception:
-            _LOGGER.exception("%s: Zusatzanforderung über %s fehlgeschlagen", self.name, entity_id)
+            _LOGGER.exception("%s: %s konnte nicht geschaltet werden", self.name, entity_id)
             raise
 
     def _blocked_start(self, reading, now, at):
@@ -181,11 +201,11 @@ class CirculationCoordinator(DataUpdateCoordinator):
         if self.control.last_request is not None:
             if at - self.control.last_request < max(MIN_CONTROL_PAUSE, self.settings["min_pause"]):
                 return "Mindestpause läuft"
-        for key in ("start_request", "stop_request"):
-            entity_id = self.settings[key]
-            state = self.hass.states.get(entity_id)
-            if state is None or state.state != "off":
-                return "Anforderungsskript fehlt oder läuft bereits"
+        actuator = self.hass.states.get(control_switch(self.settings))
+        if actuator is None or actuator.state not in {"on", "off"}:
+            return "Pumpenschalter nicht erreichbar"
+        if actuator.state == "on":
+            return "Pumpenschalter ist bereits eingeschaltet"
         off_at = self.observer.off_at
         return start_block(reading, self.settings, now.timestamp() - off_at if off_at
                            is not None else None)

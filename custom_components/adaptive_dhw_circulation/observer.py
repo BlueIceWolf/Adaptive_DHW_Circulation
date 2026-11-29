@@ -25,6 +25,8 @@ class Reading:
     room: float | None = None
     outdoor: float | None = None
     power: float | None = None
+    dhw_setpoint: float | None = None
+    raw_outlet: float | None = None
 
 
 def initial_data():

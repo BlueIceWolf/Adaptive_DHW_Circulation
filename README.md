@@ -12,16 +12,17 @@ Nach der Installation unter **Einstellungen → Geräte & Dienste → Integratio
 
 ## Pumpe ansteuern
 
-Unter **Konfigurieren** den Fühler am Warmwasseraustritt und zwei Skripte auswählen.
+Wähle unter **Konfigurieren** den Warmwasseraustrittsfühler. Ist dein Pumpensignal schon ein Schalter, verwendet die Integration diesen. Bei einer separaten Rückmeldung wählst du zusätzlich den **Pumpenschalter**. Die Integration schaltet ihn direkt.
 
-- **Zusatzlauf starten** setzt eine separate Pumpenanforderung. Das Skript bekommt die maximale Laufzeit als `duration_seconds`.
-- **Zusatzlauf beenden** nimmt diese Anforderung zurück.
+Verwende einen eigenen Schalter für Zusatzläufe. Die vorhandene Regelung muss die Pumpe weiterhin unabhängig anfordern können. Prüfe vor der Freigabe, dass das Relais den Zusatzlauf auch bei einem Ausfall von Home Assistant nach höchstens 600 Sekunden beendet. Bei Shelly heißt die Einstellung am Gerät üblicherweise **Auto off**. Die Freigabe wird beim Wechsel von der früheren Skriptsteuerung neu gesetzt.
 
-Die vorhandene Regelung läuft weiter. Der Pumpenregler muss die Zusatzanforderung auch bei einem Ausfall von Home Assistant selbstständig beenden können. Prüfe das vor der Freigabe.
+Unter **Manuell → Jetzt zirkulieren** kannst du einen Zusatzlauf starten. **Automatik** kann nach der Beobachtungszeit (standardmäßig 14 Tage) bei gemessener Entnahme oder vor einem gelernten Bedarf starten. Nach einem Neustart oder Neuladen kehrt die Integration in **Beobachtung** zurück.
 
-Wähle **Manuell** und drücke **Jetzt zirkulieren**. Der Lauf endet am Rücklaufziel, bei fehlender Rückmeldung oder ungültigen Messwerten und spätestens nach 600 Sekunden. Die Software setzt mindestens 60 °C am Austritt und 55 °C als Rücklaufziel an. Höhere eingestellte Grenzen gelten weiter.
+## Temperaturen
 
-Im Modus **Automatik** kann die Integration nach der Beobachtungszeit, standardmäßig 14 Tage, bei gemessenem Durchfluss oder vor einem gelernten Bedarf einen Lauf starten. Verwende dafür einen Durchflusssensor, der Entnahmen erfasst. Nach einem Neustart oder Neuladen wechselt die Integration zurück in **Beobachtung**.
+Unter **Konfigurieren** kannst du den Warmwasser-Sollwert als Entität oder in °C hinterlegen. Der feste Wert dient als Ersatz, falls die Sollwert-Entität keinen gültigen Wert liefert. Der Sensor **Temperaturempfehlung** zeigt, wie der Sollwert zu den Grenzwerten passt. Ein zu niedriger Sollwert sperrt Zusatzstarts. Für die Zirkulation prüft die Integration weiterhin die gemessene Austrittstemperatur.
+
+Für Zusatzläufe gelten mindestens 60 °C am Austritt und 55 °C als Rücklaufziel. Bei einer bekannten Fühlerabweichung kannst du Speicher, Austritt und Rücklauf jeweils um bis zu ±2 K korrigieren. Das Rücklaufziel muss vor der Abschaltung mindestens acht Sekunden anliegen. Der kleine Temperaturabstand vor einem erneuten Start reduziert Schalten knapp am Ziel.
 
 ## Dashboard
 

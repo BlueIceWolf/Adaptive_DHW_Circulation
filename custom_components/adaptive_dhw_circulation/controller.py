@@ -7,6 +7,8 @@ ACTIVE_MODES = ("manual", "automatic")
 MIN_CONTROL_PAUSE = 60
 MAX_CONTROL_RUN = 600
 FEEDBACK_TIMEOUT = 20
+TARGET_HOLD_SECONDS = 8
+RESTART_MARGIN = 0.3
 
 
 @dataclass
@@ -16,28 +18,44 @@ class Request:
     pump_seen_at: float | None = None
     stop_reason: str | None = None
     release_attempts: int = 0
+    target_since: float | None = None
+
+
+def control_switch(config):
+    entity_id = config.get("control_switch") or config.get("pump")
+    return entity_id if isinstance(entity_id, str) and entity_id.startswith("switch.") else None
 
 
 def control_ready(config):
-    start = config.get("start_request")
-    stop = config.get("stop_request")
-    return bool(
-        config.get("control_approved") and config.get("outlet")
-        and isinstance(start, str) and start.startswith("script.")
-        and isinstance(stop, str) and stop.startswith("script.")
-        and start != stop and config.get("pump") not in {start, stop}
-    )
+    return bool(config.get("direct_control_approved") and config.get("outlet")
+                and control_switch(config))
 
 
 def target_temperature(config):
     return max(55, config["return_floor"], config["return_target"])
 
 
+def minimum_outlet(config):
+    return max(60, config["outlet_floor"], target_temperature(config))
+
+
+def temperature_advice(config, setpoint):
+    minimum = minimum_outlet(config)
+    target = target_temperature(config)
+    if setpoint is None:
+        return f"Austrittsgrenze {minimum:g} °C · Rücklaufziel {target:g} °C · Sollwert fehlt"
+    if setpoint < minimum:
+        return f"WW-Soll {setpoint:g} °C liegt unter der Austrittsgrenze von {minimum:g} °C"
+    return (f"WW-Soll {setpoint:g} °C · Austrittsgrenze {minimum:g} °C"
+            f" · Rücklaufziel {target:g} °C")
+
+
 def supply_ok(reading, config):
     temperatures = (reading.tank, reading.return_temp, reading.outlet)
     return (
         all(value is not None and 0 <= value <= 95 for value in temperatures)
-        and reading.outlet >= max(60, config["outlet_floor"], target_temperature(config))
+        and reading.outlet >= minimum_outlet(config)
+        and (reading.raw_outlet is None or reading.raw_outlet >= minimum_outlet(config))
     )
 
 
@@ -48,7 +66,9 @@ def start_block(reading, config, off_seconds):
         return "Pumpe läuft bereits"
     if not supply_ok(reading, config):
         return "Warmwasser zu kühl oder Messwert fehlt"
-    if reading.return_temp >= target_temperature(config):
+    if reading.dhw_setpoint is not None and reading.dhw_setpoint < minimum_outlet(config):
+        return "Warmwasser-Sollwert unter der Austrittsgrenze"
+    if reading.return_temp >= target_temperature(config) - RESTART_MARGIN:
         return "Rücklauf bereits warm"
     if off_seconds is None or off_seconds < max(MIN_CONTROL_PAUSE, config["min_pause"]):
         return "Mindestpause läuft"
@@ -89,7 +109,11 @@ def step_request(request, reading, config, elapsed):
         return "Maximale Zusatzlaufzeit erreicht"
     if not reading.pump and (request.pump_seen_at is not None or elapsed >= FEEDBACK_TIMEOUT):
         return "Keine Pumpenrückmeldung"
-    if (reading.return_temp >= target_temperature(config) and request.pump_seen_at is not None
+    if reading.return_temp < target_temperature(config) or request.pump_seen_at is None:
+        request.target_since = None
+    elif request.target_since is None:
+        request.target_since = elapsed
+    if (request.target_since is not None and elapsed - request.target_since >= TARGET_HOLD_SECONDS
             and elapsed - request.pump_seen_at >= config["min_run"]):
         return "Rücklaufziel erreicht"
     return None
@@ -116,7 +140,7 @@ class PumpControl:
         if trigger:
             self.last_triggers[trigger[0]] = trigger[1]
         try:
-            await self.invoke("start_request", {"duration_seconds": duration})
+            await self.invoke(True)
         except Exception:
             self.locked = True
             await self.release("Startanforderung fehlgeschlagen")
@@ -137,7 +161,7 @@ class PumpControl:
         self.request.stop_reason = reason
         self.request.release_attempts += 1
         try:
-            await self.invoke("stop_request", {})
+            await self.invoke(False)
         except Exception:
             self.status = "Zusatzanforderung konnte nicht beendet werden"
             self.locked = True

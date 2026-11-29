@@ -6,6 +6,8 @@ from .entity import CirculationEntity
 
 SENSORS = {
     "control_status": (None, None),
+    "temperature_advice": (None, None),
+    "dhw_setpoint": ("°C", SensorDeviceClass.TEMPERATURE),
     "status": (None, None),
     "reason": (None, None),
     "tank": ("°C", SensorDeviceClass.TEMPERATURE),
