@@ -21,7 +21,7 @@ from homeassistant.util import dt as dt_util
 from .const import DEFAULTS, DOMAIN, INPUT_KEYS
 from .controller import (
     ACTIVE_MODES, MIN_CONTROL_PAUSE, PumpControl, automatic_trigger,
-    control_ready, control_switch, start_block, temperature_advice,
+    comfort_target, control_ready, control_switch, start_block, temperature_advice,
 )
 from .observer import Observer, Reading, initial_data
 
@@ -55,7 +55,7 @@ class CirculationCoordinator(DataUpdateCoordinator):
         self.observer = Observer(self.settings, self.zone, data or initial_data())
         self.mode = "off" if saved.get("mode") == "off" else "observe"
         self._sample(dt_util.utcnow())
-        ids = [self.settings.get(key) for key in (*INPUT_KEYS, "pump_feedback")]
+        ids = [self.settings.get(key) for key in (*INPUT_KEYS, "pump_feedback", "dhw_setpoint_entity")]
         self.removers = [
             async_track_time_interval(self.hass, self._sample, timedelta(seconds=30)),
             async_track_time_interval(self.hass, self._save_tick, timedelta(minutes=2)),
@@ -83,7 +83,8 @@ class CirculationCoordinator(DataUpdateCoordinator):
     @callback
     def _changed(self, event):
         changed = event.data["entity_id"]
-        keys = ("tank", "return", "outlet", "pump", "pump_feedback", "flow", "heating", "presence")
+        keys = ("tank", "return", "outlet", "pump", "pump_feedback", "flow",
+                "heating", "presence", "dhw_setpoint_entity")
         if changed in {self.settings.get(key) for key in keys}:
             self._sample(dt_util.utcnow(), periodic=False)
 
@@ -101,6 +102,10 @@ class CirculationCoordinator(DataUpdateCoordinator):
         data["control_status"] = self._control_status(data)
         data["dhw_setpoint"] = reading.dhw_setpoint
         data["temperature_advice"] = temperature_advice(self.settings, reading)
+        data["supplementary_return_target"] = (
+            self.control.request.target if self.control.request is not None
+            else comfort_target(reading, self.settings)
+        )
         self.async_set_updated_data(data)
 
     def _read(self, now):
@@ -167,6 +172,8 @@ class CirculationCoordinator(DataUpdateCoordinator):
         if self.control.locked:
             return f"Ansteuerung gesperrt · {self.control.status or 'Schaltfehler'}"
         data = data if data is not None else (self.data or {})
+        if self.control.request is not None:
+            return self.control.status or "Zusatzlauf angefordert"
         if self.mode == "automatic" and data.get("learning_progress", 0) < 100:
             return "Beobachtungszeit läuft"
         if self.mode in ACTIVE_MODES:
@@ -195,7 +202,7 @@ class CirculationCoordinator(DataUpdateCoordinator):
             _LOGGER.exception("%s: %s konnte nicht geschaltet werden", self.name, entity_id)
             raise
 
-    def _blocked_start(self, reading, now, at):
+    def _blocked_start(self, reading, now, at, *, detailed=False):
         if self.control_closed or self.control.locked or self.control.request:
             return "Ansteuerung gesperrt oder Zusatzlauf bereits angefordert"
         if self.control.last_request is not None:
@@ -207,8 +214,8 @@ class CirculationCoordinator(DataUpdateCoordinator):
         if actuator.state == "on":
             return "Pumpenschalter ist bereits eingeschaltet"
         off_at = self.observer.off_at
-        return start_block(reading, self.settings, now.timestamp() - off_at if off_at
-                           is not None else None)
+        off_seconds = now.timestamp() - off_at if off_at is not None else None
+        return start_block(reading, self.settings, off_seconds, detailed=detailed)
 
     async def _control_tick(self, _now):
         if self.mode not in ACTIVE_MODES and self.control.request is None:
@@ -235,7 +242,7 @@ class CirculationCoordinator(DataUpdateCoordinator):
                 raise HomeAssistantError("Wähle zuerst den Betriebsmodus Manuell oder Automatik.")
             now, at = dt_util.utcnow(), monotonic()
             reading = self._read(now)
-            blocked = self._blocked_start(reading, now, at)
+            blocked = self._blocked_start(reading, now, at, detailed=True)
             if blocked:
                 raise HomeAssistantError(blocked)
             trigger = automatic_trigger(reading, self.data, self.settings, now,

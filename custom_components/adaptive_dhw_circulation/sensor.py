@@ -8,6 +8,7 @@ SENSORS = {
     "control_status": (None, None),
     "temperature_advice": (None, None),
     "dhw_setpoint": ("°C", SensorDeviceClass.TEMPERATURE),
+    "supplementary_return_target": ("°C", SensorDeviceClass.TEMPERATURE),
     "status": (None, None),
     "reason": (None, None),
     "tank": ("°C", SensorDeviceClass.TEMPERATURE),
@@ -46,7 +47,7 @@ class CirculationSensor(CirculationEntity, SensorEntity):
         super().__init__(entry, key)
         self._attr_native_unit_of_measurement, self._attr_device_class = SENSORS[key]
         if key in {"tank", "outlet", "return", "difference", "return_rate",
-                   "expected_return"}:
+                   "expected_return", "supplementary_return_target"}:
             self._attr_state_class = SensorStateClass.MEASUREMENT
 
     @property

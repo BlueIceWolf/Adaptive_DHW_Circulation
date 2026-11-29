@@ -79,6 +79,8 @@ def pooled_probability(profile, local, now, half_life):
 
 def predict(profile, now, zone, half_life, threshold):
     """Search using real time so missing DST quarters are skipped."""
+    if not any(profile):
+        return None, None
     current_slot = int(now.timestamp()) // SLOT_SECONDS
     for offset in range(1, SLOTS + 5):
         start = datetime.fromtimestamp((current_slot + offset) * SLOT_SECONDS, UTC)

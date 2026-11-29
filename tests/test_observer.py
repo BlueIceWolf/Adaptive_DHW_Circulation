@@ -21,6 +21,7 @@ sys.modules[PACKAGE] = namespace
 from custom_components.adaptive_dhw_circulation.const import DEFAULTS
 from custom_components.adaptive_dhw_circulation.controller import (
     PumpControl, automatic_trigger, comfort_target, control_ready, monitoring_limits, start_block,
+    temperature_advice,
 )
 from custom_components.adaptive_dhw_circulation.learning import predict, record, week_index
 from custom_components.adaptive_dhw_circulation.observer import Observer, Reading, initial_data
@@ -338,7 +339,7 @@ class PumpControlTests(unittest.TestCase):
 
     def test_auto_waits_for_learning_and_deduplicates_draws(self):
         data = {"learning_progress": 99, "demand": True, "confidence": 100, "draw_started": 42}
-        reading = self.reading()
+        reading = self.reading(flow=1.5)
         self.assertIsNone(automatic_trigger(reading, data, self.config, START, {}))
         data["learning_progress"] = 100
         self.assertEqual(automatic_trigger(reading, data, self.config, START, {}), ("demand", 42))
@@ -400,6 +401,23 @@ class PumpControlTests(unittest.TestCase):
                            return_floor=57, return_target=58)
         self.assertEqual(monitoring_limits(self.config), (64, 57))
         self.assertEqual(comfort_target(self.reading(), self.config), 58)
+
+    def test_flow_trigger_requires_current_flow(self):
+        data = {"learning_progress": 100, "demand": True, "confidence": 100, "draw_started": 42}
+        self.assertIsNone(automatic_trigger(self.reading(flow=0), data, self.config, START, {}))
+        self.assertIsNone(automatic_trigger(self.reading(), data, self.config, START, {}))
+
+    def test_activity_text_is_stable_during_small_temperature_changes(self):
+        self.config["use_dhw_setpoint"] = True
+        first = self.reading(outlet=45.8, dhw_setpoint=52)
+        second = self.reading(outlet=45.7, dhw_setpoint=52)
+        self.assertEqual(temperature_advice(self.config, first),
+                         temperature_advice(self.config, second))
+        self.assertNotEqual(comfort_target(first, self.config),
+                            comfort_target(second, self.config))
+        self.assertEqual(start_block(first, self.config, 180, detailed=False),
+                         start_block(second, self.config, 180, detailed=False))
+        self.assertIn("45.7 °C", start_block(second, self.config, 180))
 
     def test_prediction_can_start_before_a_runtime_has_been_learned(self):
         future = START + timedelta(seconds=120)

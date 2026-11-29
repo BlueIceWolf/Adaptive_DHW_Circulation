@@ -39,4 +39,4 @@ Lade die Diagnose des Integrationseintrags und das Repository als ZIP herunter. 
 python dashboards/build_dashboard.py pfad-zur-diagnose.json
 ```
 
-Kopiere `warmwasser-dashboard.yaml` in den Raw-Editor eines Dashboards mit Mushroom Cards. Mit `--apexcharts` kommen Verlaufsdiagramme hinzu. Die Wochenübersicht steht separat in `warmwasser-nutzungsprofil.html`.
+Kopiere `warmwasser-dashboard.yaml` in den Raw-Editor eines Dashboards mit Mushroom Cards. Mit `--apexcharts` kommen Verlaufsdiagramme hinzu. Das berechnete Rücklaufziel steht in einem eigenen Temperatursensor. Der Hinweistext ändert sich bei Schwankungen am Fühler nicht. Die Wochenübersicht steht separat in `warmwasser-nutzungsprofil.html`.

@@ -58,6 +58,8 @@ class Observer:
         self.last_draw_sample = None
         self.cooldown_origin = None
         self.mismatch_at = None
+        self.forecast_minute = None
+        self.forecast = (None, None)
 
     def _save_run(self, now, reason):
         self.run["ended"] = now
@@ -185,6 +187,7 @@ class Observer:
                 start = datetime.fromtimestamp(self.slot * SLOT_SECONDS, UTC)
                 record(self.data["profile"], start.astimezone(self.zone), start.timestamp(),
                        self.confidence, self.slot_duration, self.config["half_life"])
+                self.forecast_minute = None
                 self.dirty = True
             self.coverage.clear()
             self.confidence = self.slot_duration = None
@@ -241,8 +244,12 @@ class Observer:
             origin, initial = self.cooldown_origin
             expected, crossing = cooling_projection(
                 cooldowns, initial, (ts - origin) / 60, monitoring_limits(self.config)[1])
-        next_use, chance = predict(profile, now, self.zone, self.config["half_life"],
-                                   self.config["prediction_threshold"])
+        minute = int(ts) // 60
+        if self.forecast_minute != minute:
+            self.forecast = predict(profile, now, self.zone, self.config["half_life"],
+                                    self.config["prediction_threshold"])
+            self.forecast_minute = minute
+        next_use, chance = self.forecast
         time_to_demand = (next_use - now).total_seconds() if next_use else None
         local = now.astimezone(self.zone)
         day_start = local.replace(hour=0, minute=0, second=0, microsecond=0)

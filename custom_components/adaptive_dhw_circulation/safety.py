@@ -35,7 +35,7 @@ def simulation(reading, config, run, off_seconds, demand, prediction_in, lead):
         if off_seconds >= config["max_pause"]:
             return "Maximale Pause erreicht"
     if apply_control_limits:
-        blocked = start_block(reading, config, off_seconds)
+        blocked = start_block(reading, config, off_seconds, detailed=False)
         if blocked:
             return blocked
     elif reading.return_temp >= config["return_target"]:

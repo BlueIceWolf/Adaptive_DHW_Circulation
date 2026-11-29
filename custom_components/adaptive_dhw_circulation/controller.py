@@ -75,9 +75,7 @@ def temperature_advice(config, reading):
         if setpoint is None:
             return "Warmwasser-Sollwert fehlt"
         minimum = supplementary_outlet_minimum(config, setpoint)
-        target = comfort_target(reading, config)
-        detail = f" · Rücklaufziel {target:g} °C" if target is not None else ""
-        return f"WW-Soll {setpoint:g} °C · Zusatzstart ab {minimum:g} °C{detail}"
+        return f"WW-Soll {setpoint:g} °C · Zusatzstart ab {minimum:g} °C"
     minimum = minimum_outlet(config)
     target = target_temperature(config)
     if setpoint is None:
@@ -88,7 +86,7 @@ def temperature_advice(config, reading):
             f" · Rücklaufziel {target:g} °C")
 
 
-def supply_block(reading, config, *, running=False):
+def supply_block(reading, config, *, running=False, detailed=False):
     temperatures = (reading.tank, reading.return_temp, reading.outlet)
     if not all(value is not None and 0 <= value <= 95 for value in temperatures):
         return "Temperaturmesswert fehlt oder ist ungültig"
@@ -100,16 +98,18 @@ def supply_block(reading, config, *, running=False):
         minimum = minimum_outlet(config)
     outlet = min(reading.outlet, reading.raw_outlet) if reading.raw_outlet is not None else reading.outlet
     if outlet < minimum:
-        return f"Warmwasseraustritt {outlet:g} °C · benötigt mindestens {minimum:g} °C"
+        if detailed:
+            return f"Warmwasseraustritt {outlet:g} °C · benötigt mindestens {minimum:g} °C"
+        return "Warmwasseraustritt unter Startgrenze" if not running else "Warmwasseraustritt zu kühl"
     return None
 
 
-def start_block(reading, config, off_seconds):
+def start_block(reading, config, off_seconds, *, detailed=True):
     if reading.pump is None:
         return "Pumpenstatus fehlt"
     if reading.pump:
         return "Pumpe läuft bereits"
-    if blocked := supply_block(reading, config):
+    if blocked := supply_block(reading, config, detailed=detailed):
         return blocked
     if (not uses_setpoint(config) and reading.dhw_setpoint is not None
             and reading.dhw_setpoint < minimum_outlet(config)):
@@ -128,7 +128,8 @@ def automatic_trigger(reading, data, config, now: datetime, last_triggers):
         return None
     if config.get("presence") and reading.presence is None:
         return None
-    if data.get("demand") is True and data.get("confidence") == 100:
+    if (data.get("demand") is True and data.get("confidence") == 100
+            and reading.flow is not None and reading.flow >= config["flow_threshold"]):
         trigger = ("demand", data.get("draw_started"))
         if trigger[1] is not None and trigger[1] != last_triggers.get(trigger[0]):
             return trigger
