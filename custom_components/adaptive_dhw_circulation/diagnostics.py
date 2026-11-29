@@ -27,6 +27,9 @@ async def async_get_config_entry_diagnostics(hass, entry):
         "setpoint_control_active": uses_setpoint(coordinator.settings),
         "effective_temperature_limits": {"outlet": outlet_floor, "return": return_floor},
         "mode": coordinator.mode,
+        "control_type": coordinator.settings["control_type"],
+        "ha_outage": coordinator.data.get("outage"),
+        "last_calibration_attempt": coordinator.calibration_attempt,
         "limits": {key: value for key, value in coordinator.settings.items()
                    if isinstance(value, (int, float))},
         "timezone": str(coordinator.zone),

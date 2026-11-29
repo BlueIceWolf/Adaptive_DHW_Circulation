@@ -1,11 +1,11 @@
-"""Measure existing circulation without controlling the installation."""
+"""Measure system response, cooldown and water use independently of pump control."""
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from statistics import mean
 
 from .const import PROFILE_DVGW
-from .controller import comfort_target, monitoring_limits, needs_warmup, uses_setpoint
+from .controller import continuous, comfort_target, monitoring_limits, needs_warmup, uses_setpoint
 from .demand_detection import detect
 from .learning import SLOT_SECONDS, UTC, new_profile, predict, record, week_index
 from .safety import hygiene_status, simulation
@@ -74,6 +74,10 @@ class Observer:
             and self.run["supply"] is not None
             and self.run["seconds"] >= self.config["min_run"]
         )
+        samples = self.run.pop("response_samples", [])
+        if samples and self.run["max_change"] >= 1:
+            self.run["response_63"] = next(
+                t for t, rise in samples if rise >= 0.632 * self.run["max_change"])
         if self.run["usable"]:
             self.run["quality"] = "Temperaturmodell" if self.run["inferred"] else "Volumenstrom geprüft"
         else:
@@ -93,9 +97,13 @@ class Observer:
         if reading.pump is False:
             self.off_at = now
             if (self.pump is True and reading.return_temp is not None
-                    and reading.flow is not None and reading.flow < self.config["flow_threshold"]
-                    and reading.heating is False):
+                    and (reading.flow is None or reading.flow < self.config["flow_threshold"])
+                    and reading.heating is not True):
                 self.cooldown = {"start": now, "initial": reading.return_temp, "losses": {}}
+            if self.cooldown:
+                # Store the partial curve too, in case HA stops before the final sample.
+                self.data["cooldowns"] = [*self.data["cooldowns"][-255:], self.cooldown["losses"]]
+                self.dirty = True
             self.cooldown_origin = (now, reading.return_temp) if self.cooldown else None
         else:
             self.off_at = None
@@ -108,7 +116,8 @@ class Observer:
                 "tank": reading.tank, "outlet": reading.outlet,
                 "supply": reading.outlet if reading.outlet is not None else reading.tank,
                 "return_start": reading.return_temp, "return_end": reading.return_temp,
-                "first_rise": None, "to_target": None, "inferred": reading.flow is None,
+                "outlet_rise": None, "max_change": 0, "response_63": None,
+                "response_samples": [], "first_rise": None, "to_target": None, "inferred": reading.flow is None,
                 "target": target,
                 "warming_outlet": needs_warmup(reading, self.config),
                 "estimate": self._runtime_estimate(reading, supply),
@@ -126,7 +135,10 @@ class Observer:
         return self.config["return_target"]
 
     def _runtime_estimate(self, reading, supply):
-        target = self._run_target(reading)
+        if needs_warmup(reading, self.config):
+            target = comfort_target(reading, self.config, use_tank=True)
+        else:
+            target = self._run_target(reading)
         if target is None:
             return None
         runs = self.data["runs"]
@@ -159,15 +171,34 @@ class Observer:
         if run["warming_outlet"] and not needs_warmup(reading, self.config):
             run["target"] = self._run_target(reading)
             run["warming_outlet"] = False
+        if reading.outlet is not None and run["outlet"] is not None:
+            if run["outlet_rise"] is None and reading.outlet - run["outlet"] >= 1:
+                run["outlet_rise"] = run["seconds"]
+        rise = reading.return_temp - run["return_start"]
+        if rise > run["max_change"] and run["seconds"] <= self.config["max_run"]:
+            run["max_change"] = rise
+            run["response_samples"].append((run["seconds"], rise))
         if run["first_rise"] is None and reading.return_temp - run["return_start"] >= 1:
             run["first_rise"] = run["seconds"]
         if (run["to_target"] is None and run["target"] is not None
                 and reading.return_temp >= run["target"]):
             run["to_target"] = run["seconds"]
+            if continuous(self.config):
+                # Continuous circulation has no deliberate stop for calibration.
+                self.data["continuous_response"] = {
+                    key: run[key] for key in ("started", "outlet_rise", "first_rise", "to_target",
+                                               "max_change")
+                }
+                samples = run["response_samples"]
+                self.data["continuous_response"]["response_63"] = next(
+                    (t for t, rise in samples if rise >= 0.632 * run["max_change"]), None)
+                self.dirty = True
 
     def _save_cooldown(self):
         if self.cooldown["losses"]:
-            self.data["cooldowns"] = [*self.data["cooldowns"][-255:], self.cooldown["losses"]]
+            self.dirty = True
+        elif self.data["cooldowns"] and self.data["cooldowns"][-1] is self.cooldown["losses"]:
+            self.data["cooldowns"].pop()
             self.dirty = True
         self.cooldown = None
 
@@ -175,15 +206,20 @@ class Observer:
         if not self.cooldown:
             return
         cooldown = self.cooldown
-        if confidence != 0 or reading.heating is not False or reading.return_temp is None:
+        if (confidence or reading.heating is True or reading.return_temp is None
+                or (self.config.get("heating") and reading.heating is None)
+                or (self.config.get("flow") and reading.flow is None)
+                or reading.return_temp > cooldown["initial"] + 1):
             self._save_cooldown()
             self.cooldown_origin = None
             return
         elapsed = now - cooldown["start"]
         for minute in COOLDOWN_MINUTES:
             if minute * 60 <= elapsed <= minute * 60 + 35:
-                cooldown["losses"].setdefault(
-                    str(minute), round(cooldown["initial"] - reading.return_temp, 2))
+                key = str(minute)
+                if key not in cooldown["losses"]:
+                    cooldown["losses"][key] = round(cooldown["initial"] - reading.return_temp, 2)
+                    self.dirty = True
         if elapsed >= 3600:
             self._save_cooldown()
 
@@ -264,6 +300,8 @@ class Observer:
         actual = [*runs, {**self.run, "ended": ts}] if self.run else runs
         start_today = day_start.timestamp()
         last = runs[-1] if runs else None
+        response = self.data.get("continuous_response") if continuous(self.config) else None
+        response = response or last or {}
         difference = (round(supply - reading.return_temp, 1)
                       if supply is not None and reading.return_temp is not None else None)
         if (reading.command is not None and reading.pump is not None
@@ -273,9 +311,14 @@ class Observer:
         else:
             self.mismatch_at = None
         fault = self._fault(reading, off_seconds, ts)
-        if confidence != 0 or reading.heating is not False:
+        if confidence or reading.heating is True:
             self.cooldown_origin = None
         return {
+            "outlet_rise": response.get("outlet_rise"),
+            "first_rise": response.get("first_rise"),
+            "to_target": response.get("to_target"),
+            "max_change": response.get("max_change"),
+            "response_63": response.get("response_63"),
             "status": "Beobachtung",
             "reason": simulation(reading, self.config, self.run, off_seconds,
                                  confidence, time_to_demand, lead),
@@ -296,8 +339,8 @@ class Observer:
             "next_demand": next_use, "probability": chance,
             "cooling_rate": round(cooldowns[15] / 15, 2) if 15 in cooldowns else None,
             "expected_return": expected, "minutes_to_floor": crossing,
-            "learning_progress": max(0, min(100, int(100 * (ts - self.data["since"])
-                                                    / (86400 * self.config["observe_days"])))),
+            "learning_progress": round(100 * sum(bool(cell and cell["observations"])
+                                                 for cell in profile) / len(profile)),
             "learning_samples": sum(cell["observations"] for cell in profile if cell),
             "learned_runs": sum(run["usable"] for run in runs),
             "hygiene": hygiene_status(reading, self.config, off_seconds),
@@ -312,9 +355,12 @@ class Observer:
     def _fault(self, reading, off_seconds, now):
         if self.mismatch_at is not None and now - self.mismatch_at >= 60:
             return "Pumpenanforderung und Rückmeldung weichen ab"
-        if reading.tank is None or reading.return_temp is None or reading.pump is None:
+        if continuous(self.config) and reading.pump and hygiene_status(reading, self.config, off_seconds) != "Messwerte im eingestellten Bereich":
+            return hygiene_status(reading, self.config, off_seconds)
+        if reading.tank is None or reading.return_temp is None or reading.pump is None or (
+                self.config.get("outlet") and reading.outlet is None):
             return "Pflichtmesswert fehlt oder ist veraltet"
-        if self.run and self.run["seconds"] >= self.config["max_run"]:
+        if self.run and not continuous(self.config) and self.run["seconds"] >= self.config["max_run"]:
             if self.run["first_rise"] is None:
                 return "Kein deutlicher Anstieg am Rücklauf"
             return "Pumpenlauf über Prüfgrenze"

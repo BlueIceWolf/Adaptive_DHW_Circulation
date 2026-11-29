@@ -3,7 +3,7 @@
   "config": {
     "step": {
       "user": {
-        "title": "Watch a circulation circuit",
+        "title": "Set up circulation loop",
         "description": "Pick the existing signals. The integration will observe their values.",
         "data": {
           "title": "Circulation circuit name",
@@ -32,7 +32,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Observation settings",
+        "title": "Circulation settings",
         "data": {
           "tank": "Hot-water tank temperature",
           "return": "Circulation return temperature",
@@ -47,34 +47,41 @@
           "power": "Pump power",
           "outlet_floor": "Outlet review threshold (°C)",
           "return_floor": "Return review threshold (°C)",
-          "return_target": "Simulated return target (°C)",
+          "return_target": "Return target (°C)",
           "max_age": "Maximum measurement age (s)",
-          "min_run": "Simulated minimum runtime (s)",
+          "min_run": "Minimum run time (s)",
           "max_run": "Runtime review threshold (s)",
-          "min_pause": "Simulated minimum pause (s)",
+          "min_pause": "Minimum pause (s)",
           "max_pause": "Off-time review threshold (s), 0 = disabled",
           "flow_threshold": "Minimum draw flow (L/min)",
           "half_life": "Learning half-life (days)",
-          "observe_days": "Observation period (days)",
           "prediction_threshold": "Minimum forecast probability (%)",
           "control_switch": "Pump switch (optional when the pump signal is a switch)",
-          "direct_control_approved": "Pump switch and its independent auto-off verified",
+          "direct_control_approved": "Approve pump control",
           "dhw_setpoint_entity": "Hot-water setpoint entity",
           "dhw_setpoint": "Fixed hot-water setpoint in °C",
           "tank_offset": "Tank sensor offset (K)",
           "return_offset": "Return sensor offset (K)",
           "outlet_offset": "Outlet sensor offset (K)",
-          "use_dhw_setpoint": "Use hot-water setpoint for supplementary runs",
-          "outlet_tolerance": "Hot-water setpoint offset for supplementary start (K)",
-          "temperature_profile": "Hot-water temperature profile"
+          "use_dhw_setpoint": "Use hot water setpoint",
+          "outlet_tolerance": "Supply margin for start (K)",
+          "temperature_profile": "Hot-water temperature profile",
+          "control_type": "Control type",
+          "base_temperature": "Temperature-based circulation",
+          "hysteresis": "Restart temperature drop (K)",
+          "comfort_start": "Comfort window start",
+          "comfort_end": "Comfort window end",
+          "second_start": "Second comfort window start",
+          "second_end": "Second comfort window end"
         },
-        "description": "The integration may only operate its own switch for supplementary runs. The switch must turn itself off within 600 seconds, including when Home Assistant is offline.",
+        "description": "Select the control type and approve switching. Standalone DVGW automatic mode maintains continuous circulation. Outage protection requires independently verified hardware.",
         "data_description": {
           "dhw_setpoint": "Used when no setpoint entity is selected or it has no valid value.",
           "dhw_setpoint_entity": "Entity with a temperature unit or a Celsius value without a unit.",
           "use_dhw_setpoint": "Applies with custom thresholds. The DVGW profile enforces the fixed minimum temperatures.",
-          "outlet_tolerance": "At a 52 °C setpoint and a 5.5 K offset, supplementary starts are possible from a 46.5 °C outlet temperature.",
-          "temperature_profile": "DVGW review thresholds enforce at least 60 °C at the outlet and 55 °C at the return. Custom thresholds allow supplementary runs based on the setpoint."
+          "outlet_tolerance": "A warm tank can satisfy the cold-start condition.",
+          "temperature_profile": "Standalone DVGW automatic mode keeps the pump running. Verify the installation profile before approval.",
+          "comfort_start": "Equal start and end times allow temperature starts all day."
         }
       }
     },
@@ -83,7 +90,8 @@
       "duplicate_temperature": "Choose a distinct sensor for each temperature.",
       "invalid_limits": "Review the order of the limits.",
       "invalid_control": "Select an outlet temperature sensor and pump switch. Minimum runtime must not exceed 600 seconds.",
-      "duplicate_control": "The pump switch or feedback is already used for another circuit."
+      "duplicate_control": "The pump switch or feedback is already used for another circuit.",
+      "incomplete_window": "Choose both times for the second window."
     }
   },
   "entity": {
@@ -155,7 +163,7 @@
         "name": "Time to return threshold"
       },
       "learning_progress": {
-        "name": "Observation period"
+        "name": "Weekly profile coverage"
       },
       "learning_samples": {
         "name": "Usable time slots"
@@ -176,7 +184,25 @@
         "name": "Temperature guidance"
       },
       "supplementary_return_target": {
-        "name": "Supplementary return target"
+        "name": "Current return target"
+      },
+      "outage": {
+        "name": "Operation during HA outage"
+      },
+      "outlet_rise": {
+        "name": "Outlet response time"
+      },
+      "first_rise": {
+        "name": "Return response time"
+      },
+      "to_target": {
+        "name": "Time to return target"
+      },
+      "response_63": {
+        "name": "Effective return response (63%)"
+      },
+      "max_change": {
+        "name": "Peak return rise"
       }
     },
     "binary_sensor": {
@@ -209,7 +235,7 @@
         "name": "Circulate now"
       },
       "release_now": {
-        "name": "End supplementary run"
+        "name": "Stop pump run"
       }
     }
   },
@@ -218,6 +244,12 @@
       "options": {
         "dvgw": "DVGW review thresholds (60/55 °C)",
         "individual": "Custom thresholds (e.g. one- or two-family home)"
+      }
+    },
+    "control_type": {
+      "options": {
+        "standalone": "Standalone control",
+        "supplementary": "Supplementary control"
       }
     }
   }

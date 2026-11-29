@@ -1,35 +1,36 @@
 # Adaptive DHW Circulation
 
-Warmwasserzirkulation in Home Assistant beobachten und bei Bedarf einen zusätzlichen Pumpenlauf starten. Die Integration lernt aus Entnahmen und Pumpenläufen.
+Lokale Home-Assistant-Regelung für eine Warmwasserzirkulationspumpe. Installation über HACS als benutzerdefiniertes Integrationsrepository oder durch Kopieren von `custom_components/adaptive_dhw_circulation` nach `config/custom_components`. Home Assistant neu starten und die Integration unter Geräte & Dienste hinzufügen.
 
-[![Im Home Assistant Marketplace installieren](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=BlueIceWolf&repository=Adaptive_DHW_Circulation&category=integration)
+## Einrichtung
 
-## Installation
+1. Speicher, Warmwasseraustritt, Zirkulationsrücklauf und Pumpensignal zuordnen. Eine separate Betriebsrückmeldung erfasst den Pumpenzustand genauer als der Relaiszustand.
+2. Unter **Konfigurieren** die **Eigenständige Steuerung** wählen, wenn keine externe Grundsteuerung aktiv ist. **Ergänzende Steuerung** betätigt nur einen separaten Anforderungskontakt. Der externe Regler muss die Pumpe unabhängig anfordern können.
+3. Das zur Anlage passende Temperaturprofil wählen, Grenzwerte sowie Lauf- und Pausenzeiten prüfen, dann die Pumpenansteuerung freigeben. Die erste Freigabe für eigenständigen Betrieb aktiviert Automatik. Spätere Änderungen am Betriebsmodus überleben Neustarts. Bestehende Einträge behalten beim Update den ergänzenden Betrieb.
+4. Für individuellen Betrieb die Temperaturregelung nach Wunsch aktivieren. Gleiche Start- und Endzeit gilt für den ganzen Tag. Ein zweites Zeitfenster und Fenster über Mitternacht sind möglich. Außerhalb des Fensters bleiben manuelle Starts, erkannte Entnahmen und belastbare Prognosen verfügbar.
 
-Falls der Link nicht klappt, füge `https://github.com/BlueIceWolf/Adaptive_DHW_Circulation` im Marketplace über **Aus Link hinzufügen** oder in HACS unter **Benutzerdefinierte Repositories** als **Integration** hinzu.
+## Vom ersten Lauf zur Vorhersage
 
-Nach der Installation unter **Einstellungen → Geräte & Dienste → Integration hinzufügen** nach **Adaptive DHW Circulation** suchen. Wähle den Speicherfühler, den Zirkulationsrücklauf und das Signal, das den Pumpenlauf anzeigt. Falls das Pumpensignal ein Skript ist, wähle zusätzlich einen Schalter oder Binärsensor als Rückmeldung. Die Integration startet in **Beobachtung**.
+Bei warmem Speicher, kühlem Rücklauf, bestätigtem Pumpenstillstand und abgelaufener Mindestpause startet die Automatik einen Kalibrierungslauf. Eine erkannte Entnahme oder Warmwasserbereitung verschiebt ihn. Ein kalter Austritt darf sich bei laufender Pumpe erwärmen. Für feste Zielwerte muss der Speicher die konfigurierte Austrittsgrenze erreichen. Optional kann das individuelle Profil den WW-Sollwert mit einstellbarer Toleranz verwenden. Beispiel: 52 °C Soll und 5,5 K Toleranz erlauben den Anlauf ab 46,5 °C am Speicher. Der Rücklauf beendet den Lauf nach Erreichen des Ziels, acht Sekunden Haltezeit und Mindestlaufzeit. Die Zeitgrenze beendet auch erfolglose Läufe.
 
-## Pumpe ansteuern
+Grundläufe starten bei Unterschreitung des Rücklaufziels um die eingestellte Hysterese. Für reaktive Starts dienen gemessene Entnahmen oder übereinstimmende thermische Hinweise. Vorhersagen berücksichtigen wiederkehrende Nutzungszeiten und verfügbare Laufzeitmessungen. Vergleichbare Läufe begrenzen auch die Dauer neuer Komfortläufe. Ohne auswertbaren Lauf ist frühestens nach 24 Stunden ein weiterer gezielter Kalibrierversuch möglich. Reguläre Läufe verbessern die Modelle fortlaufend.
 
-Wähle unter **Konfigurieren** den Warmwasseraustrittsfühler. Ist dein Pumpensignal schon ein Schalter, verwendet die Integration diesen. Bei einer separaten Rückmeldung wählst du zusätzlich den **Pumpenschalter**. Die Integration schaltet ihn direkt.
+Die Diagnose speichert pro abgeschlossenem Lauf die Zeiten bis zum ersten Anstieg um 1 K an Austritt und Rücklauf, bis zum Rücklaufziel, die Schaltdauer nach Rückmeldung und den größten Rücklaufanstieg. Die 63-%-Zeit beschreibt das gemeinsame Ansprechverhalten von Rohrstrecke und Fühler. Die reine Fühlerzeitkonstante lässt sich im eingebauten Zustand aus diesen Signalen allein nicht bestimmen. Bei geeigneten Stillstandsphasen werden Temperaturverluste nach 5, 15, 30 und 60 Minuten erfasst. Ohne Durchflussmesser bleiben unerkannte Entnahmen eine Fehlerquelle. Fehlende Messpunkte bleiben offen.
 
-Verwende einen eigenen Schalter für Zusatzläufe. Die vorhandene Regelung muss die Pumpe weiterhin unabhängig anfordern können. Prüfe vor der Freigabe, dass das Relais den Zusatzlauf auch bei einem Ausfall von Home Assistant nach höchstens 600 Sekunden beendet. Bei Shelly heißt die Einstellung am Gerät üblicherweise **Auto off**. Die Freigabe wird beim Wechsel von der früheren Skriptsteuerung neu gesetzt.
+## Hygiene und Ausfälle
 
-Unter **Manuell → Jetzt zirkulieren** kannst du einen Zusatzlauf starten. **Automatik** kann nach der Beobachtungszeit (standardmäßig 14 Tage) bei gemessener Entnahme oder vor einem gelernten Bedarf starten. Entnahmen lernt die Integration aus Warmwasserdurchfluss oder typischen Temperaturänderungen bei stehender Pumpe. Wiederkehrende Zeiten werden getrennt nach Wochentag sowie für Werktage und Wochenende ausgewertet. Der gewählte Betriebsmodus bleibt nach einem Neustart oder Neuladen aktiv, sofern die Pumpenansteuerung freigegeben ist. Bei fehlender Freigabe ist Beobachtung verfügbar. Ein unterbrochener Zusatzlauf wird nach einem Neustart nicht fortgesetzt.
+Im eigenständigen DVGW-Profil fordert Automatik **durchgehenden Pumpenbetrieb** an. Sie überwacht die Temperaturen am Austritt und Rücklauf mit mindestens 60/55 °C. Grenzwertverletzungen werden angezeigt. Eine zu niedrige Speichertemperatur kann die Pumpe allein nicht beheben. Für Kalibrierung oder Komfort werden keine gezielten Unterbrechungen erzeugt. Beim Erreichen des Rücklaufziels wird die Anlaufmessung bereits während des Dauerbetriebs gespeichert. Eine Abkühlkurve ist nur nach einer tatsächlichen Unterbrechung messbar. Die Fühler am Speicher und Sammelrücklauf können die Temperaturen in den einzelnen Strängen nicht belegen. Die Einordnung der konkreten Anlage muss vor Ort erfolgen. [DVGW – Heizungsraum](https://www.dvgw.de/themen/wasser/verbraucherinformationen/trinkwasser-installation/heizungsraum)
 
-## Temperaturen
+| Ereignis | Verhalten |
+|---|---|
+| Optionaler Messwert fehlt | Die zugehörige Auswertung entfällt. Beim Sollwert kann ein fester Ersatzwert hinterlegt werden. Ein konfiguriertes Freigabesignal der Warmwasserbereitung muss für Komfortstarts gültig sein. |
+| Pflichtfühler ungültig oder veraltet | Temperaturgeführte Läufe werden gesperrt bzw. beendet. Im hygienischen Dauerbetrieb bleibt die Pumpe angefordert und die Überwachung meldet die Abweichung. |
+| Pumpe oder Schalter unerreichbar | Fehlende Rückmeldung oder Schaltfehler werden angezeigt. Begrenzte Schaltläufe fordern bei Abbruch Aus an. Nach Schaltsperre Hardware prüfen und Integration neu laden. Im Dauerbetrieb wird eine fehlgeschlagene Einschaltung mit Abstand erneut angefordert. |
+| Lernwerte fehlerhaft | Ungültige Modellsätze werden neu aufgebaut. Die Grundregelung arbeitet mit Messwerten und eingestellten Grenzen weiter. |
+| HA-Neustart | Modus und Lernwerte werden geladen. Im eigenständigen Automatikbetrieb wird der Schalter abgeglichen. Eine unterbrochene Komfortanforderung beginnt bei Bedarf neu. Im Dauerbetrieb bleibt eine bereits eingeschaltete Pumpe an. |
+| HA vollständig ausgefallen | Software kann weder schalten noch alarmieren. Der Sensor **Betrieb bei HA-Ausfall** zeigt die Einschränkung vorab an. |
 
-Unter **Konfigurieren → Prüfprofil für Warmwasser** gibt es zwei Einstellungen.
-
-- **DVGW-Prüfwerte (60/55 °C)** setzt mindestens 60 °C am Austritt und 55 °C am Rücklauf für die Überwachung und Zusatzläufe an. Höhere eingestellte Prüfwerte gelten weiter. Neue Einträge starten mit diesem Profil.
-- **Eigene Prüfwerte (z. B. EFH/ZFH)** überwacht die eingetragenen Temperaturen. Optional richten sich Zusatzläufe am Warmwasser-Sollwert aus. Für bestehende Einträge ohne Profil bleibt die bisherige Einstellung wirksam.
-
-Die Auswahl stellt das Verhalten der Integration ein. Die Voraussetzungen der Untersuchungspflicht und die anwendbaren technischen Regeln richten sich nach der Anlage. [§ 31 TrinkwV](https://www.gesetze-im-internet.de/trinkwv_2023/__31.html) · [Hinweise des Umweltbundesamts](https://www.umweltbundesamt.de/themen/faq-absenkung-der-raumtemperatur-in-herbst-winter)
-
-Unter **Konfigurieren** kannst du den Warmwasser-Sollwert als Entität oder in °C hinterlegen. Der feste Wert dient als Ersatz, falls die Sollwert-Entität keinen gültigen Wert liefert. Der Sensor **Temperaturempfehlung** zeigt, wie der Sollwert zu den Grenzwerten passt. Aktiviere bei **Eigene Prüfwerte** die Option **Zusatzläufe am Warmwasser-Sollwert ausrichten**, wenn die Anlage beispielsweise mit 52 °C Soll läuft. Mit dem voreingestellten Abstand von 5,5 K ist bei 52 °C Soll ein Zusatzstart ab 46,5 °C gemessenem Austritt möglich. Den Abstand kannst du unter **Konfigurieren** einstellen. Das Rücklaufziel liegt höchstens bei Sollwert minus 5 K und mindestens 3 K unter dem Austritt beim Start. Ist das Rohr am Austritt ausgekühlt, darf der Zusatzlauf bei ausreichend warmem Speicher anlaufen. Wird der Austritt binnen 60 Sekunden nicht warm genug, beendet die Integration den Lauf. Die Temperaturüberwachung verwendet weiter ihre eigenen Prüfgrenzen.
-
-Ohne diese Option gelten für Zusatzläufe die festen Grenzen von mindestens 60 °C am Austritt und 55 °C als Rücklaufziel. Bei einer bekannten Fühlerabweichung kannst du Speicher, Austritt und Rücklauf jeweils um bis zu ±2 K korrigieren. Das Rücklaufziel muss vor der Abschaltung mindestens acht Sekunden anliegen. Der kleine Temperaturabstand vor einem erneuten Start reduziert Schalten knapp am Ziel.
+Im Repository ist kein konkreter Pumpenaktor mit geprüftem Verhalten bei Verbindungsverlust und Netzwiederkehr hinterlegt. Für erforderlichen Dauerbetrieb kommen beispielsweise ein geeigneter autonomer Pumpenregler oder eine fachgerecht ausgelegte Vorrangschaltung infrage. Ein vom HA unabhängiger Zeitplan eignet sich nur, wenn er das geforderte Betriebsprofil tatsächlich einhält. Eine zeitgesteuerte Abschaltung allein stellt keine Grundzirkulation sicher. Vor Ort prüfen: HA anhalten, Netzwerkverbindung trennen, Spannungsversorgung wiederherstellen und den tatsächlichen Pumpenlauf separat kontrollieren. Bei Stromausfall benötigt auch eine lokale Regelung eine verfügbare Energieversorgung.
 
 ## Dashboard
 

@@ -1,4 +1,4 @@
-"""Integrate the local hot-water circulation observer."""
+"""Set up the local hot-water circulation controller."""
 
 from homeassistant.const import Platform
 

@@ -20,6 +20,7 @@ SENSORS = {
 REQUIRED = {"tank", "return", "pump"}
 OPTIONAL_NUMBERS = {"dhw_setpoint": (30, 80, 0.5)}
 RANGES = {
+    "hysteresis": (1, 10, 0.5),
     "outlet_tolerance": (0, 10, 0.1),
     "tank_offset": (-2, 2, 0.1), "outlet_offset": (-2, 2, 0.1),
     "return_offset": (-2, 2, 0.1),
@@ -28,7 +29,7 @@ RANGES = {
     "min_run": (5, 900, 1), "max_run": (10, 3600, 1),
     "min_pause": (0, 3600, 1), "max_pause": (0, 28800, 1),
     "flow_threshold": (0.1, 40, 0.1), "half_life": (7, 180, 1),
-    "observe_days": (14, 90, 1), "prediction_threshold": (30, 95, 1),
+    "prediction_threshold": (30, 95, 1),
 }
 
 
@@ -43,6 +44,14 @@ def schema(title=False, limits=False):
         ]
         fields[field(key)] = selector.EntitySelector(selector.EntitySelectorConfig(filter=filters))
     if limits:
+        fields[vol.Required("control_type")] = selector.SelectSelector(
+            selector.SelectSelectorConfig(options=["standalone", "supplementary"],
+                                          translation_key="control_type"))
+        fields[vol.Required("base_temperature")] = selector.BooleanSelector()
+        fields[vol.Required("comfort_start")] = selector.TimeSelector()
+        fields[vol.Required("comfort_end")] = selector.TimeSelector()
+        fields[vol.Optional("second_start")] = selector.TimeSelector()
+        fields[vol.Optional("second_end")] = selector.TimeSelector()
         fields[vol.Required("temperature_profile")] = selector.SelectSelector(
             selector.SelectSelectorConfig(options=[PROFILE_DVGW, PROFILE_INDIVIDUAL],
                                           translation_key="temperature_profile"))
@@ -61,6 +70,8 @@ def schema(title=False, limits=False):
 
 
 def validate(values):
+    if bool(values.get("second_start")) != bool(values.get("second_end")):
+        return {"base": "incomplete_window"}
     if values["pump"].startswith("script.") and not values.get("pump_feedback"):
         return {"pump_feedback": "feedback_required"}
     temps = [values[k] for k in ("tank", "return", "outlet") if values.get(k)]
@@ -85,7 +96,8 @@ class CirculationConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             errors = validate(user_input)
             if not errors:
                 values = {key: val for key, val in user_input.items() if key != "title"}
-                values["temperature_profile"] = PROFILE_DVGW
+                values["control_type"] = "standalone"
+                values["temperature_profile"] = PROFILE_INDIVIDUAL
                 observed_pump = values.get("pump_feedback") or values["pump"]
                 self._async_abort_entries_match({"tank": values["tank"],
                                                  "return": values["return"],

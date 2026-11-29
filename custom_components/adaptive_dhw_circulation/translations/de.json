@@ -3,7 +3,7 @@
   "config": {
     "step": {
       "user": {
-        "title": "Zirkulationskreis beobachten",
+        "title": "Zirkulationskreis einrichten",
         "description": "Wähle die vorhandenen Messwerte und das Pumpensignal.",
         "data": {
           "title": "Name des Zirkulationskreises",
@@ -32,7 +32,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Beobachtung einstellen",
+        "title": "Zirkulation einstellen",
         "data": {
           "tank": "Warmwasserspeicher",
           "return": "Zirkulationsrücklauf",
@@ -47,34 +47,41 @@
           "power": "Elektrische Pumpenleistung",
           "outlet_floor": "Prüfgrenze am Austritt (°C)",
           "return_floor": "Prüfgrenze am Rücklauf (°C)",
-          "return_target": "Rücklaufziel für die Simulation (°C)",
+          "return_target": "Rücklaufziel (°C)",
           "max_age": "Maximales Messwertalter (s)",
-          "min_run": "Mindestlaufzeit der Simulation (s)",
+          "min_run": "Mindestlaufzeit (s)",
           "max_run": "Prüfgrenze Pumpenlaufzeit (s)",
-          "min_pause": "Mindestpause der Simulation (s)",
+          "min_pause": "Mindestpause (s)",
           "max_pause": "Prüfgrenze Pumpenpause (s), 0 = deaktiviert",
           "flow_threshold": "Mindestfluss für Entnahme (l/min)",
           "half_life": "Halbwertszeit der Lernwerte (Tage)",
-          "observe_days": "Beobachtungszeitraum (Tage)",
           "prediction_threshold": "Mindestwahrscheinlichkeit für Prognose (%)",
           "control_switch": "Pumpenschalter (optional, wenn das Pumpensignal ein Schalter ist)",
-          "direct_control_approved": "Pumpenschalter und seine automatische Abschaltung geprüft",
+          "direct_control_approved": "Pumpenansteuerung freigeben",
           "dhw_setpoint_entity": "Warmwasser-Sollwert als Entität",
           "dhw_setpoint": "Fester Warmwasser-Sollwert in °C",
           "tank_offset": "Fühlerkorrektur Speicher (K)",
           "return_offset": "Fühlerkorrektur Rücklauf (K)",
           "outlet_offset": "Fühlerkorrektur Austritt (K)",
-          "use_dhw_setpoint": "Zusatzläufe am Warmwasser-Sollwert ausrichten",
-          "outlet_tolerance": "Abstand zum Warmwasser-Sollwert für Zusatzstart (K)",
-          "temperature_profile": "Prüfprofil für Warmwasser"
+          "use_dhw_setpoint": "Warmwasser-Sollwert berücksichtigen",
+          "outlet_tolerance": "Abstand zum Sollwert für den Start (K)",
+          "temperature_profile": "Prüfprofil für Warmwasser",
+          "control_type": "Steuerungsart",
+          "base_temperature": "Temperaturgeführte Grundzirkulation",
+          "hysteresis": "Abkühlung vor erneutem Start (K)",
+          "comfort_start": "Komfortzeit ab",
+          "comfort_end": "Komfortzeit bis",
+          "second_start": "Zweite Komfortzeit ab",
+          "second_end": "Zweite Komfortzeit bis"
         },
-        "description": "Die Integration darf nur ihren eigenen Pumpenschalter für Zusatzläufe bedienen. Der Schalter muss sich auch ohne Home Assistant spätestens nach 600 Sekunden abschalten.",
+        "description": "Wähle die Steuerungsart und gib den Pumpenschalter frei. Im eigenständigen DVGW-Profil läuft die Pumpe in Automatik dauerhaft. Bei HA-Ausfall übernimmt nur eine unabhängig geprüfte Hardware.",
         "data_description": {
           "dhw_setpoint": "Wird verwendet, wenn keine Sollwert-Entität gewählt wurde oder sie keinen gültigen Wert liefert.",
           "dhw_setpoint_entity": "Entität mit Temperatureinheit oder ein Celsius-Wert ohne Einheit.",
           "use_dhw_setpoint": "Wirkt bei eigenen Prüfwerten. Beim DVGW-Prüfprofil gelten die festen Mindestgrenzen.",
-          "outlet_tolerance": "Bei 52 °C Soll und 5,5 K Abstand ist ein Zusatzstart ab 46,5 °C am Austritt möglich.",
-          "temperature_profile": "DVGW-Prüfwerte setzen Mindestgrenzen von 60 °C am Austritt und 55 °C am Rücklauf. Bei eigenen Prüfwerten kannst du Zusatzläufe am Sollwert ausrichten."
+          "outlet_tolerance": "Beim Kaltstart kann der warme Speicher die Startbedingung erfüllen.",
+          "temperature_profile": "Eigenständig mit DVGW-Profil hält Automatik die Pumpe eingeschaltet. Prüfe das Anlagenprofil vor der Freigabe.",
+          "comfort_start": "Gleiche Start- und Endzeit erlaubt temperaturgeführte Starts rund um die Uhr."
         }
       }
     },
@@ -83,7 +90,8 @@
       "duplicate_temperature": "Wähle für jede Temperatur einen eigenen Fühler.",
       "invalid_limits": "Prüfe die Reihenfolge der Temperatur- und Zeitgrenzen.",
       "invalid_control": "Wähle einen Warmwasseraustrittsfühler und einen Pumpenschalter. Die Mindestlaufzeit darf höchstens 600 Sekunden betragen.",
-      "duplicate_control": "Der Pumpenschalter oder die Pumpenrückmeldung wird bereits für einen anderen Kreis verwendet."
+      "duplicate_control": "Der Pumpenschalter oder die Pumpenrückmeldung wird bereits für einen anderen Kreis verwendet.",
+      "incomplete_window": "Für das zweite Zeitfenster Anfang und Ende wählen."
     }
   },
   "entity": {
@@ -155,7 +163,7 @@
         "name": "Zeit bis zur Rücklaufgrenze"
       },
       "learning_progress": {
-        "name": "Beobachtungszeit"
+        "name": "Abdeckung des Wochenprofils"
       },
       "learning_samples": {
         "name": "Verwertbare Zeitfenster"
@@ -176,7 +184,25 @@
         "name": "Temperaturempfehlung"
       },
       "supplementary_return_target": {
-        "name": "Rücklaufziel für Zusatzlauf"
+        "name": "Aktuelles Rücklaufziel"
+      },
+      "outage": {
+        "name": "Betrieb bei HA-Ausfall"
+      },
+      "outlet_rise": {
+        "name": "Erwärmung am Austritt nach"
+      },
+      "first_rise": {
+        "name": "Erwärmung am Rücklauf nach"
+      },
+      "to_target": {
+        "name": "Rücklaufziel erreicht nach"
+      },
+      "response_63": {
+        "name": "Reaktionszeit am Rücklauf (63 %)"
+      },
+      "max_change": {
+        "name": "Größter Rücklaufanstieg"
       }
     },
     "binary_sensor": {
@@ -209,7 +235,7 @@
         "name": "Jetzt zirkulieren"
       },
       "release_now": {
-        "name": "Zusatzlauf beenden"
+        "name": "Pumpenlauf beenden"
       }
     }
   },
@@ -218,6 +244,12 @@
       "options": {
         "dvgw": "DVGW-Prüfwerte (60/55 °C)",
         "individual": "Eigene Prüfwerte (z. B. EFH/ZFH)"
+      }
+    },
+    "control_type": {
+      "options": {
+        "standalone": "Eigenständige Steuerung",
+        "supplementary": "Ergänzende Steuerung"
       }
     }
   }
