@@ -21,7 +21,7 @@ from homeassistant.util import dt as dt_util
 from .const import DEFAULTS, DOMAIN, INPUT_KEYS
 from .controller import (
     ACTIVE_MODES, MIN_CONTROL_PAUSE, PumpControl, automatic_trigger,
-    comfort_target, control_ready, control_switch, start_block, temperature_advice,
+    comfort_target, control_ready, control_switch, needs_warmup, start_block, temperature_advice,
 )
 from .observer import Observer, Reading, initial_data
 
@@ -104,7 +104,7 @@ class CirculationCoordinator(DataUpdateCoordinator):
         data["temperature_advice"] = temperature_advice(self.settings, reading)
         data["supplementary_return_target"] = (
             self.control.request.target if self.control.request is not None
-            else comfort_target(reading, self.settings)
+            else (None if needs_warmup(reading, self.settings) else comfort_target(reading, self.settings))
         )
         self.async_set_updated_data(data)
 

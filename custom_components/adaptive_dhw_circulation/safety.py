@@ -1,7 +1,7 @@
 """Read-only temperature and equipment checks."""
 
 from .const import PROFILE_DVGW
-from .controller import comfort_target, monitoring_limits, start_block, uses_setpoint
+from .controller import comfort_target, monitoring_limits, needs_warmup, start_block, uses_setpoint
 
 def hygiene_status(reading, config, off_seconds):
     if reading.return_temp is None:
@@ -28,7 +28,8 @@ def simulation(reading, config, run, off_seconds, demand, prediction_in, lead):
         if run and run["seconds"] >= config["max_run"]:
             return "Maximale Laufzeit erreicht"
         if run and run["seconds"] >= config["min_run"]:
-            if target is not None and reading.return_temp >= target:
+            if (target is not None and not needs_warmup(reading, config)
+                    and reading.return_temp >= target):
                 return "Rücklaufziel erreicht"
         return "Pumpenlauf beobachten"
     if config["max_pause"] and off_seconds is not None:
@@ -49,4 +50,4 @@ def simulation(reading, config, run, off_seconds, demand, prediction_in, lead):
         return "Start bei erkannter Entnahme"
     if prediction_in is not None and lead is not None and prediction_in <= lead:
         return "Start vor erwartetem Bedarf"
-    return "Bereitschaft"
+    return "Anlauf vom warmen Speicher möglich" if needs_warmup(reading, config) else "Bereitschaft"

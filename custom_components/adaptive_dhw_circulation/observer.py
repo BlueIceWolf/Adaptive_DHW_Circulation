@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from statistics import mean
 
 from .const import PROFILE_DVGW
-from .controller import comfort_target, monitoring_limits, uses_setpoint
+from .controller import comfort_target, monitoring_limits, needs_warmup, uses_setpoint
 from .demand_detection import detect
 from .learning import SLOT_SECONDS, UTC, new_profile, predict, record, week_index
 from .safety import hygiene_status, simulation
@@ -110,14 +110,18 @@ class Observer:
                 "return_start": reading.return_temp, "return_end": reading.return_temp,
                 "first_rise": None, "to_target": None, "inferred": reading.flow is None,
                 "target": target,
+                "warming_outlet": needs_warmup(reading, self.config),
                 "estimate": self._runtime_estimate(reading, supply),
-                "usable": reading.return_temp is not None and target is not None
-                and reading.return_temp < target,
+                "usable": reading.return_temp is not None
+                and (needs_warmup(reading, self.config) or (target is not None
+                     and reading.return_temp < target)),
             }
         self.pump = reading.pump
 
     def _run_target(self, reading):
         if uses_setpoint(self.config) or self.config.get("temperature_profile") == PROFILE_DVGW:
+            if needs_warmup(reading, self.config):
+                return None
             return comfort_target(reading, self.config)
         return self.config["return_target"]
 
@@ -152,6 +156,9 @@ class Observer:
             if (self.config.get("flow") or reading.tank is None or run["tank"] is None
                     or abs(reading.tank - run["tank"]) > 2):
                 run["usable"] = False
+        if run["warming_outlet"] and not needs_warmup(reading, self.config):
+            run["target"] = self._run_target(reading)
+            run["warming_outlet"] = False
         if run["first_rise"] is None and reading.return_temp - run["return_start"] >= 1:
             run["first_rise"] = run["seconds"]
         if (run["to_target"] is None and run["target"] is not None

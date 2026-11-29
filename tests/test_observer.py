@@ -373,9 +373,9 @@ class PumpControlTests(unittest.TestCase):
         self.assertIn("mindestens 47", start_block(
             reading, {**self.config, "outlet_tolerance": 5}, 180))
         self.assertIn("mindestens 46.5", start_block(
-            self.reading(outlet=46.49, dhw_setpoint=52), self.config, 180))
+            self.reading(tank=46, outlet=46.49, dhw_setpoint=52), self.config, 180))
         self.assertIn("mindestens 46.5", start_block(
-            self.reading(outlet=47, raw_outlet=46.49, dhw_setpoint=52), self.config, 180))
+            self.reading(tank=46, outlet=47, raw_outlet=46.49, dhw_setpoint=52), self.config, 180))
 
     def test_dvgw_profile_enforces_fixed_thresholds_even_with_setpoint_option(self):
         self.config.update(use_dhw_setpoint=True, temperature_profile="dvgw",
@@ -409,15 +409,51 @@ class PumpControlTests(unittest.TestCase):
 
     def test_activity_text_is_stable_during_small_temperature_changes(self):
         self.config["use_dhw_setpoint"] = True
-        first = self.reading(outlet=45.8, dhw_setpoint=52)
-        second = self.reading(outlet=45.7, dhw_setpoint=52)
+        first = self.reading(tank=45.5, outlet=45.8, dhw_setpoint=52)
+        second = self.reading(tank=45.5, outlet=45.7, dhw_setpoint=52)
         self.assertEqual(temperature_advice(self.config, first),
                          temperature_advice(self.config, second))
         self.assertNotEqual(comfort_target(first, self.config),
                             comfort_target(second, self.config))
         self.assertEqual(start_block(first, self.config, 180, detailed=False),
                          start_block(second, self.config, 180, detailed=False))
-        self.assertIn("45.7 °C", start_block(second, self.config, 180))
+        self.assertIn("45.5 °C", start_block(second, self.config, 180))
+
+    @run_with_immediate_switch_mock
+    async def test_cold_outlet_can_warm_up_from_a_hot_tank(self):
+        self.config["use_dhw_setpoint"] = True
+        cold = self.reading(tank=49, outlet=28.56, raw_outlet=28.56,
+                            return_temp=29, dhw_setpoint=52)
+        self.assertIsNone(start_block(cold, self.config, 180))
+        await self.control.start(0, reading=cold)
+        self.assertIsNone(self.control.request.target)
+        await self.control.tick(self.reading(tank=49, outlet=33, return_temp=30,
+                                             dhw_setpoint=52, pump=True), 10)
+        self.assertEqual(self.control.status, "Anlauf · Austritt wird warm")
+        await self.control.tick(self.reading(tank=49, outlet=47.3, return_temp=38,
+                                             dhw_setpoint=52, pump=True), 20)
+        self.assertEqual(self.control.request.target, 44.3)
+        self.assertEqual(self.control.status, "Zusatzlauf aktiv")
+
+    @run_with_immediate_switch_mock
+    async def test_cold_outlet_without_warming_times_out(self):
+        self.config["use_dhw_setpoint"] = True
+        cold = self.reading(tank=49, outlet=28.56, return_temp=29, dhw_setpoint=52)
+        await self.control.start(0, reading=cold)
+        running = self.reading(tank=49, outlet=30, return_temp=29, dhw_setpoint=52, pump=True)
+        await self.control.tick(running, 59)
+        self.assertEqual(self.actions, [True])
+        await self.control.tick(running, 60)
+        self.assertEqual(self.actions, [True, False])
+        self.assertEqual(self.control.status, "Austritt blieb beim Anlauf zu kühl")
+
+    def test_warmup_requires_hot_tank_and_does_not_apply_to_dvgw(self):
+        self.config["use_dhw_setpoint"] = True
+        cool_tank = self.reading(tank=44.6, outlet=28.56, return_temp=29, dhw_setpoint=52)
+        self.assertIn("Warmwasserspeicher 44.6", start_block(cool_tank, self.config, 180))
+        hot_tank = self.reading(tank=62, outlet=28.56, return_temp=29, dhw_setpoint=52)
+        self.assertIn("Warmwasseraustritt 28.56", start_block(
+            hot_tank, {**self.config, "temperature_profile": "dvgw"}, 180))
 
     def test_prediction_can_start_before_a_runtime_has_been_learned(self):
         future = START + timedelta(seconds=120)
