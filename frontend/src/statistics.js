@@ -1,0 +1,56 @@
+
+function modelPanels(h, data, format) {
+  const t = k => label(h,k);
+  const runs = data.runs?.filter(r => r.usable);
+  const profile = data.profile?.filter(Boolean);
+  const cooling = data.cooling;
+  const model = (name,count,updated,quality,result,ready) => `<section class="model"><h4>${t(name)} · ${t(ready?"learned":"gathering")}</h4>
+    <small>${t("samples")} · ${count ?? "—"}　 ${t("updated")} · ${dateLabel(h,updated)}</small>
+    <small>${t("quality")} · ${escapeHtml(quality)}</small><b>${escapeHtml(result)}</b></section>`;
+  const latest = (rows,key) => rows?.reduce((v,r)=>Math.max(v,r[key] || 0),0);
+  return model("runModel",runs?.length,latest(runs,"ended"),runs ? t("measured")+" "+runs.filter(r=>r.inferred===false).length+" · "+t("thermal")+" "+runs.filter(r=>r.inferred===true).length : t("unknown"), format("learned_runtime"),format("learned_runtime")!=="—")
+    + model("coolModel",cooling?.count,cooling?.updated,t("cooldownQuality"), Object.entries(cooling?.points||{}).map(([m,k])=>m+" min · "+k+" K").join(" / ")||"—",cooling?.count>0)
+    + model("useModel",profile?.reduce((n,c)=>n+c[0],0),profile?.reduce((v,c)=>Math.max(v,c[2]),0),t("useQuality")+" · "+(profile?.length??"—")+" / 672",format("next_demand"),format("next_demand")!=="—");
+}
+function historyPlot(h,k,items,start,end,unit) {
+  const state = r => r.s ?? r.state;
+  const time = r => (r.lu ?? r.lc ?? Date.parse(r.last_updated ?? r.last_changed)/1000);
+  const values = items.map(state).filter(known).map(Number).filter(Number.isFinite);
+  if (!values.length) return '<p>'+label(h,k)+' · '+label(h,"unknown")+'</p>';
+  const low = Math.min(...values), high = Math.max(...values);
+  const x = ts => Math.max(0, Math.min(300,300*(ts-start)/(end-start)));
+  const y = v => 49-42*(v-low)/(high-low || 1);
+  const paths = [];
+  for(let i=0;i<items.length;i++){
+    const value = state(items[i]),a=x(time(items[i])),b=x(i+1<items.length?time(items[i+1]):end);
+    if(!known(value)||!Number.isFinite(+value)||!Number.isFinite(a+b))continue;
+    const next = i+1<items.length ? state(items[i+1]) : null;
+    paths.push("M"+a.toFixed(2)+" "+y(+value).toFixed(2)+" H"+b.toFixed(2)+(known(next)&&Number.isFinite(+next)?" V"+y(+next).toFixed(2):""));
+  }
+  return `<div class="chart"><b>${label(h,k)}</b> · ${low}–${high} ${escapeHtml(unit)}<svg viewBox="0 0 300 54" preserveAspectRatio="none" role="img" aria-label="${label(h,k)}"><path stroke="${k==="return"?"#528dcb":"#df923b"}" stroke-width="2" fill="none" vector-effect="non-scaling-stroke" d="${paths.join(" ")}"/></svg><small>${dateLabel(h,start)} – ${dateLabel(h,end)}</small></div>`;
+}
+function statsPanel(h,data,history,system,states,error) {
+  const t=k=>label(h,k);
+  const heading=k=>"<h3>"+t(k)+"</h3>";
+  const table=(keys,rows)=>rows.length ? '<div class="scroll"><table><thead><tr>'+keys.map(k=>"<th>"+t(k)+"</th>").join("")+"</tr></thead><tbody>"+rows.map(row=>"<tr>"+row.map(v=>"<td>"+escapeHtml(v)+"</td>").join("")+"</tr>").join("")+"</tbody></table></div>" : t("empty");
+  const sec=n=>Number.isFinite(n)?n+" s":"—";
+  const quality=r=>t(!r.usable?"unusable":r.inferred===true?"thermal":r.inferred===false?"measured":"unknown");
+  let out=heading("hours");
+  if(history) for(const k of ["tank","outlet","return"])out+=historyPlot(h,k,history.series[system.entities[k]]||[],history.start,history.end,states[k]?.attributes.unit_of_measurement||"");
+  else out+=escapeHtml(error||t("loading"));
+  out+=heading("runs")+table(["start","predicted","actual","total","quality"],(data.runs||[]).slice(-12).reverse().map(r=>[dateLabel(h,r.started),sec(r.estimate),sec(r.to_target),sec(r.seconds),quality(r)]));
+  out+=heading("draws")+table(["start","duration","quality"],(data.draws||[]).slice(-12).reverse().map(d=>[dateLabel(h,d.start),sec(d.duration),t(d.direct===true?"measured":d.direct===false?"thermal":"unknown")]));
+  out+=heading("heat")+'<small>00:00　·　06:00　·　12:00　·　18:00　·　24:00</small><div class="week">';
+  for(let day=0;day<7;day++){
+    const name=t("dayNames").split(" ")[day];
+    out+="<small>"+name+"</small>";
+    for(let i=0;i<96;i++){
+      const c=data.profile?.[96*day+i];
+      const tip=name+" "+String(Math.floor(i/4)).padStart(2,"0")+":"+String(i%4*15).padStart(2,"0")+" · "+(c?c[1]+" / "+c[0]:t("unknown"));
+      out+=c?'<i title="'+tip+'" style="background:rgba(138,99,193,'+(0.12+0.88*Math.min(1,c[1]/Math.max(1,c[0])))+')"></i>':'<i class="gap" title="'+tip+'"></i>';
+    }
+  }
+  return out+'</div><small>'+t("gap")+'</small>'+heading("cool")+table(["duration","coolModel"],Object.entries(data.cooling?.points||{}).map(([m,v])=>[m+" min",v+" K"]))+heading("qualityRuns")+modelPanels(h,data,k=> {
+    const s=states[k];return !known(s?.state)?"—":k==="next_demand"?dateLabel(h,s.state):s.state+" "+(s.attributes.unit_of_measurement||"");
+  });
+}

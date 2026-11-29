@@ -32,3 +32,40 @@ jobs:
         with:
           category: integration
           comment: "false"
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm --prefix frontend run build
+      - run: git diff --exit-code -- custom_components/adaptive_dhw_circulation/www
+      - run: npm --prefix frontend test
+      - name: Browser smoke test
+        run: |
+          google-chrome --headless --no-sandbox --disable-gpu --allow-file-access-from-files --virtual-time-budget=3000 --dump-dom "file://$PWD/tests/frontend/preview.html" > /tmp/card.html
+          grep -q 'data-result="passed"' /tmp/card.html
+
+  installation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install integration in Home Assistant
+        run: |
+          mkdir -p /tmp/card-ha/custom_components
+          cp -R custom_components/adaptive_dhw_circulation /tmp/card-ha/custom_components/
+          printf 'frontend:\nlovelace:\nadaptive_dhw_circulation:\n' > /tmp/card-ha/configuration.yaml
+          docker run -d --name card-ha -p 8123:8123 -v /tmp/card-ha:/config ghcr.io/home-assistant/home-assistant:stable
+          for attempt in $(seq 1 90); do
+            if curl -fsS http://localhost:8123/adaptive_dhw_circulation/adaptive-dhw-circulation-card.js -o /tmp/card.js; then break; fi
+            sleep 2
+          done
+          cmp /tmp/card.js custom_components/adaptive_dhw_circulation/www/adaptive-dhw-circulation-card.js
+          for attempt in $(seq 1 15); do
+            if sudo grep -q 'adaptive-dhw-circulation-card.js?v=' /tmp/card-ha/.storage/lovelace_resources; then exit 0; fi
+            sleep 1
+          done
+          docker logs card-ha
+          exit 1

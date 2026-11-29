@@ -1,0 +1,36 @@
+<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Adaptive DHW Circulation Card · UI test</title>
+<style>*{box-sizing:border-box}body{margin:0;padding:12px;font:15px system-ui;background:#edf0f2;color:#213038;--card-background-color:white;--secondary-background-color:#f2f5f6;--secondary-text-color:#526268;--divider-color:#d9e0e1;--primary-color:#126878}main{max-width:600px;margin:auto}ha-card{box-shadow:0 2px 9px #26394318}body.dark{background:#172125;color:#ecf1f2;--card-background-color:#243035;--secondary-background-color:#303e43;--secondary-text-color:#b5c4c9;--divider-color:#48595f}</style>
+<main></main><script src="../../custom_components/adaptive_dhw_circulation/www/adaptive-dhw-circulation-card.js"></script>
+<script>
+(async()=>{
+const options=new URLSearchParams(location.search);
+if(options.has("dark"))document.body.className="dark";
+const entries={},states={},calls=[];
+const data={tank:[53.4,"°C"],outlet:[49.8,"°C"],return:[38.2,"°C"],mode:["manual"],pump:["on"],runtime:[47,"s"],today_runtime:[318,"s"],learned_runtime:[83,"s"],today_draws:[4],supplementary_return_target:[45,"°C"],next_demand:["2026-11-29T18:00:00Z"],learned_runs:[8],control_status:["Pumpenlauf aktiv"],reason:["Pumpenlauf beobachten"],request_now:["unknown"],release_now:["unknown"],calibrate:["unknown"]};
+for(const [k,[value,unit]] of Object.entries(data)){
+const domain=["request_now","release_now","calibrate"].includes(k)?"button":k==="mode"?"select":k==="pump"?"binary_sensor":"sensor";
+entries[k]=domain+".fixture_"+k;states[entries[k]]={state:String(value),attributes:{unit_of_measurement:unit,options:["automatic","manual","observe","off"]}};
+}
+const system={id:"fixture",name:"Warmwasser · Wohnhaus",entities:entries,profile:"individual",standalone:true};
+const model={runs:[],draws:[],profile:Array(672).fill(null),cooling:{count:0,points:{}}};
+const h={connection:{},entities:{},devices:{},config:{time_zone:"Europe/Berlin"},states,language:"de",
+callWS:async m=>{calls.push(m.type);return m.type.endsWith("installations")?[system]:m.type.endsWith("statistics")?model:{}},
+callService:async(...args)=>calls.push(args)};
+const C=customElements.get("adaptive-dhw-circulation-card"),card=new C();card.setConfig(C.getStubConfig());card.hass=h;document.querySelector("main").append(card);
+const tick=()=>new Promise(r=>setTimeout(r,0));await tick();
+const assert=(ok,msg)=>{if(!ok)throw Error(msg)};
+assert(!calls.some(x=>String(x).includes("history")),"eager history");
+const editor=C.getConfigElement();editor.setConfig({device:"fixture"});editor.hass=h;await tick();
+let edited;editor.addEventListener("config-changed",e=>edited=e.detail.config);
+const input=editor.shadowRoot.querySelector("[name=title]");input.value="Test";input.dispatchEvent(new Event("change",{bubbles:true}));
+assert(edited.title==="Test"&&edited.device==="fixture","editor config");
+for(const k of ["automatic","manual","observe","off","request_now","release_now","calibrate"]){card.shadowRoot.querySelector('[data-action="'+k+'"]').click();await tick()}
+assert(calls.filter(Array.isArray).length===7,"service buttons");
+for(const width of [320,600,960]){card.style.width=width+"px";assert(card.scrollWidth<=width+1,"card overflow "+width)}
+card.style.width="";
+card.shadowRoot.querySelector("[data-action=statistics]").click();await tick();assert(calls.includes("history/history_during_period"),"history");
+card.shadowRoot.querySelector("[data-action=statistics]").click();await tick();
+if(options.has("editor"))document.querySelector("main").replaceChildren(editor);
+document.body.dataset.result="passed";
+})().catch(e=>document.body.dataset.error=e.message);
+</script></html>

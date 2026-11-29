@@ -228,6 +228,7 @@
       }
     },
     "button": {
+      "calibrate": { "name": "Kalibrierung starten" },
       "reset": {
         "name": "Lernwerte zurücksetzen"
       },

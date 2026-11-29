@@ -228,6 +228,7 @@
       }
     },
     "button": {
+      "calibrate": { "name": "Start calibration" },
       "reset": {
         "name": "Reset learning data"
       },

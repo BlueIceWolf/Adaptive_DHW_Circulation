@@ -3,6 +3,25 @@
 from .const import PROFILE_DVGW
 from .controller import comfort_target, monitoring_limits, needs_warmup, start_block, uses_setpoint
 
+def hygiene_issues(reading, config, off_seconds):
+    """Report each monitored condition even when another sensor is missing."""
+    if config.get("temperature_profile") != PROFILE_DVGW:
+        return []
+    outlet, ret = monitoring_limits(config)
+    issues = []
+    for value, limit, missing, low in (
+        (reading.outlet, outlet, "Austrittstemperatur fehlt", "Austritt unter Prüfgrenze"),
+        (reading.return_temp, ret, "Rücklauftemperatur fehlt", "Rücklauf unter Prüfgrenze"),
+    ):
+        if value is None:
+            issues.append(missing)
+        elif value < limit:
+            issues.append(low)
+    if config["max_pause"] and off_seconds is not None and off_seconds > config["max_pause"]:
+        issues.append("Pumpenpause über Prüfgrenze")
+    return issues
+
+
 def hygiene_status(reading, config, off_seconds):
     if reading.return_temp is None:
         return "Rücklauftemperatur fehlt"

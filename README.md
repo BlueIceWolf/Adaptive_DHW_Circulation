@@ -32,7 +32,40 @@ Im eigenständigen DVGW-Profil fordert Automatik **durchgehenden Pumpenbetrieb**
 
 Im Repository ist kein konkreter Pumpenaktor mit geprüftem Verhalten bei Verbindungsverlust und Netzwiederkehr hinterlegt. Für erforderlichen Dauerbetrieb kommen beispielsweise ein geeigneter autonomer Pumpenregler oder eine fachgerecht ausgelegte Vorrangschaltung infrage. Ein vom HA unabhängiger Zeitplan eignet sich nur, wenn er das geforderte Betriebsprofil tatsächlich einhält. Eine zeitgesteuerte Abschaltung allein stellt keine Grundzirkulation sicher. Vor Ort prüfen: HA anhalten, Netzwerkverbindung trennen, Spannungsversorgung wiederherstellen und den tatsächlichen Pumpenlauf separat kontrollieren. Bei Stromausfall benötigt auch eine lokale Regelung eine verfügbare Energieversorgung.
 
-## Dashboard
+## Dashboard-Karte ab 0.8.0
+
+![Adaptive DHW Circulation Card mit Beispieldaten](docs/card.png)
+
+1. Integration über HACS installieren oder erneut herunterladen. Zum Testen des aktuellen Entwicklungsstands die Version **main** wählen. Alternativ den vollständigen Ordner `custom_components/adaptive_dhw_circulation` einschließlich `www` nach `config/custom_components/` kopieren.
+2. Home Assistant neu starten und das Dashboard im Browser neu laden. Die Integration registriert das lokale JavaScript bei verwalteten Dashboard-Ressourcen und aktualisiert die Ressourcen-URL anhand des Dateiinhalts.
+3. **Dashboard bearbeiten → Karte hinzufügen → Adaptive DHW Circulation Card**. Bei mehreren Anlagen das Gerät auswählen. Der Editor steuert Titel, Dichte, Schema, Animation, Lernübersicht, Statistik und Bedienung. Fehlende Daten erscheinen als Gedankenstrich.
+4. **Jetzt zirkulieren**, **Pumpenlauf beenden** und **Kalibrierung starten** verwenden die Buttons der Integration. Eine Kalibrierung erfordert freigegebenen eigenständigen Betrieb im individuellen Profil. **Einstellungen** öffnet die Geräteseite. Über den Integrationseintrag sind die Anlagenoptionen erreichbar.
+
+![Grafischer Karteneditor im dunklen Theme](docs/editor.png)
+
+Die Abbildungen zeigen die ausgelieferte Karte im Browser mit simulierten Messwerten. Die aktuelle Pumpenrückmeldung steuert das Fließbild. Die Rohrfarben folgen der gemessenen Temperatur. **Statistik** lädt beim Öffnen die letzten 24 Stunden aus der HA-Historie sowie die gespeicherten Läufe, Entnahmen und Lernwerte. Grau schraffierte Viertelstunden haben keine Beobachtung. Bei Durchflussmessung gemeldete Entnahmen und thermisch abgeleitete Ereignisse sind gekennzeichnet. Prognosen beziehen sich auf die Zeit bis zum Rücklaufziel. Der Gesamtlauf kann länger dauern. Zeitangaben für ältere Auskühlkurven können fehlen.
+
+### Manuelle Ressource und minimales YAML
+
+Bei YAML-verwalteten Ressourcen unter `lovelace.resources` eintragen. Bei einer fehlenden automatischen Registrierung im Speichermodus dieselbe URL unter **Einstellungen → Dashboards → Ressourcen** als JavaScript-Modul hinzufügen. Bei einem manuellen Update die Versionsangabe anpassen und den Browser neu laden.
+
+```yaml
+lovelace:
+  resources:
+    - url: /adaptive_dhw_circulation/adaptive-dhw-circulation-card.js?v=0.8.0
+      type: module
+```
+
+```yaml
+type: custom:adaptive-dhw-circulation-card
+# Bei mehreren Anlagen im grafischen Editor das Gerät auswählen.
+```
+
+### Entwicklung
+
+`npm --prefix frontend run build` erzeugt das auslieferbare lokale JavaScript. Der Build benötigt nur Node.js. `npm --prefix frontend test` prüft den Build. Der Browsertest in `tests/frontend/preview.html` prüft Editor, Bedienaktionen und Bildschirmbreiten mit Testdaten.
+
+## Optionales separates Dashboard
 
 Lade die Diagnose des Integrationseintrags und das Repository als ZIP herunter. Führe im entpackten Ordner diesen Befehl aus.
 

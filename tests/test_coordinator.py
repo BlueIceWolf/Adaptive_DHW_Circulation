@@ -121,3 +121,21 @@ class CoordinatorTests(unittest.TestCase):
         await c._control_tick(START)
         await c.async_shutdown()
         self.assertEqual(self.commands, [])
+
+
+    @run_with_immediate_switch_mock
+    async def test_card_calibration_uses_regular_interlocks(self):
+        c = await self.boot()
+        await c.async_set_mode("observe")
+        with self.assertRaises(RuntimeError):
+            await c.async_request_now(calibrate=True)
+        await c.async_set_mode("manual")
+        with self.assertRaises(RuntimeError):
+            await c.async_request_now(calibrate=True)
+        self.assertEqual(self.commands, [])
+        c.observer.off_at -= 200
+        await c.async_request_now(calibrate=True)
+        self.assertEqual(c.control.request.trigger, "calibration")
+        self.assertEqual(self.commands, [True])
+        await c.async_release_now()
+        self.assertEqual(self.commands, [True, False])

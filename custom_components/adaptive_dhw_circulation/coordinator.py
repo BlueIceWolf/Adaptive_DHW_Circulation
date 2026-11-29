@@ -23,6 +23,7 @@ from .controller import (
     ACTIVE_MODES, MIN_CONTROL_PAUSE, PumpControl, automatic_trigger, available_modes,
     continuous, standalone, comfort_target, control_ready, control_switch, needs_warmup, restore_mode, start_block, temperature_advice,
 )
+from .safety import hygiene_issues, hygiene_status
 from .observer import Observer, Reading, initial_data
 
 _LOGGER = logging.getLogger(__name__)
@@ -114,7 +115,13 @@ class CirculationCoordinator(DataUpdateCoordinator):
     @callback
     def _sample(self, now, *, periodic=True):
         if self.mode == "off":
-            self.async_set_updated_data({"status": "Aus", "reason": "Beobachtung pausiert"})
+            reading = self._read(now)
+            self.async_set_updated_data({
+                "status": "Aus", "reason": "Beobachtung pausiert", "tank": reading.tank,
+                "return": reading.return_temp, "outlet": reading.outlet, "pump": reading.pump,
+                "hygiene": hygiene_status(reading, self.settings, None),
+                "hygiene_issues": hygiene_issues(reading, self.settings, None),
+            })
             return
         reading = self._read(now)
         if self.control.request:
@@ -141,6 +148,9 @@ class CirculationCoordinator(DataUpdateCoordinator):
         data["status"] = {"manual": "Manuell", "automatic": "Automatik"}.get(
             self.mode, "Beobachtung")
         data["control_status"] = self._control_status(data)
+        off_at = self.observer.off_at
+        off_seconds = now.timestamp() - off_at if off_at is not None else None
+        data["hygiene_issues"] = hygiene_issues(reading, self.settings, off_seconds)
         data["dhw_setpoint"] = reading.dhw_setpoint
         data["temperature_advice"] = temperature_advice(self.settings, reading)
         data["supplementary_return_target"] = (
@@ -343,7 +353,7 @@ class CirculationCoordinator(DataUpdateCoordinator):
                         self.control.status = blocked or "Bereit"
             self._publish_control()
 
-    async def async_request_now(self):
+    async def async_request_now(self, *, calibrate=False):
         async with self.control_lock:
             if self.mode not in ACTIVE_MODES:
                 raise HomeAssistantError("Wähle zuerst den Betriebsmodus Manuell oder Automatik.")
@@ -355,7 +365,15 @@ class CirculationCoordinator(DataUpdateCoordinator):
             if continuous(self.settings) and self.mode == "automatic":
                 raise HomeAssistantError("Hygienischer Dauerbetrieb ist gewählt.")
             self.reconcile = False
-            await self.control.start(at, reading=reading, estimate=self.data.get("learned_runtime"))
+            trigger = None
+            if calibrate:
+                if not standalone(self.settings) or continuous(self.settings):
+                    raise HomeAssistantError("Kalibrierung erfordert individuellen eigenständigen Betrieb.")
+                self.calibration_attempt = now.timestamp()
+                self.mode_dirty = True
+                await self.async_flush()
+                trigger = ("calibration", self.calibration_attempt)
+            await self.control.start(at, trigger, reading=reading, estimate=self.data.get("learned_runtime"))
             self._publish_control()
             if self.control.locked:
                 raise HomeAssistantError(self.control.status or "Ansteuerung gesperrt")

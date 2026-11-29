@@ -7,6 +7,13 @@ from .coordinator import CirculationCoordinator
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.SELECT, Platform.BUTTON]
 
 
+async def async_setup(hass, config):
+    from .frontend import async_setup_card
+
+    await async_setup_card(hass)
+    return True
+
+
 async def async_setup_entry(hass, entry):
     coordinator = CirculationCoordinator(hass, entry)
     await coordinator.async_initialize()

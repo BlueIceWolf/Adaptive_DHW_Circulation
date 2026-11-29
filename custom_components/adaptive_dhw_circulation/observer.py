@@ -218,6 +218,7 @@ class Observer:
             if minute * 60 <= elapsed <= minute * 60 + 35:
                 key = str(minute)
                 if key not in cooldown["losses"]:
+                    self.data["cooling_updated"] = now
                     cooldown["losses"][key] = round(cooldown["initial"] - reading.return_temp, 2)
                     self.dirty = True
         if elapsed >= 3600:

@@ -59,3 +59,10 @@ class CirculationSensor(CirculationEntity, SensorEntity):
     @property
     def native_value(self):
         return self.value
+
+
+    @property
+    def extra_state_attributes(self):
+        if self.key != "hygiene":
+            return None
+        return {"issues": self.coordinator.data.get("hygiene_issues", [])}
