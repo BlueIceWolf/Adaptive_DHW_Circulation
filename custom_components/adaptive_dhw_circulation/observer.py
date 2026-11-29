@@ -241,7 +241,8 @@ class Observer:
             "tank": reading.tank, "outlet": reading.outlet, "return": reading.return_temp,
             "difference": difference, "return_rate": rate, "pump": reading.pump,
             "demand": None if confidence is None else bool(confidence),
-            "confidence": confidence, "runtime": self.run["seconds"] if self.run else
+            "confidence": confidence, "draw_started": self.draw["start"] if self.draw else None,
+            "runtime": self.run["seconds"] if self.run else
             (0 if reading.pump is False else None),
             "last_runtime": last["seconds"] if last else None,
             "last_estimate": last.get("estimate") if last else None,
@@ -254,8 +255,8 @@ class Observer:
             "next_demand": next_use, "probability": chance,
             "cooling_rate": round(cooldowns[15] / 15, 2) if 15 in cooldowns else None,
             "expected_return": expected, "minutes_to_floor": crossing,
-            "learning_progress": min(100, round(100 * (ts - self.data["since"])
-                                               / (86400 * self.config["observe_days"]))),
+            "learning_progress": max(0, min(100, int(100 * (ts - self.data["since"])
+                                                    / (86400 * self.config["observe_days"])))),
             "learning_samples": sum(cell["observations"] for cell in profile if cell),
             "learned_runs": sum(run["usable"] for run in runs),
             "hygiene": hygiene_status(reading, self.config, off_seconds),

@@ -5,6 +5,7 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, Sen
 from .entity import CirculationEntity
 
 SENSORS = {
+    "control_status": (None, None),
     "status": (None, None),
     "reason": (None, None),
     "tank": ("°C", SensorDeviceClass.TEMPERATURE),

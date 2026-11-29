@@ -56,14 +56,20 @@
           "flow_threshold": "Minimum draw flow (L/min)",
           "half_life": "Learning half-life (days)",
           "observe_days": "Observation period (days)",
-          "prediction_threshold": "Minimum forecast probability (%)"
-        }
+          "prediction_threshold": "Minimum forecast probability (%)",
+          "start_request": "Script to start supplementary run",
+          "stop_request": "Script to end supplementary run",
+          "control_approved": "Installation reviewed, existing control and independent runtime limit confirmed"
+        },
+        "description": "Scripts must only set and clear a separate supplementary request. The start script receives duration_seconds. The request must expire independently of Home Assistant."
       }
     },
     "error": {
       "feedback_required": "Select a separate pump status for a script.",
       "duplicate_temperature": "Choose a distinct sensor for each temperature.",
-      "invalid_limits": "Review the order of the limits."
+      "invalid_limits": "Review the order of the limits.",
+      "invalid_control": "Approval requires the outlet sensor, two distinct scripts, and a minimum runtime no greater than 600 seconds.",
+      "duplicate_control": "Pump feedback or a script is already used to control another circuit."
     }
   },
   "entity": {
@@ -145,6 +151,9 @@
       },
       "hygiene": {
         "name": "Temperature monitoring"
+      },
+      "control_status": {
+        "name": "Pump control"
       }
     },
     "binary_sensor": {
@@ -163,13 +172,21 @@
         "name": "Mode",
         "state": {
           "off": "Off",
-          "observe": "Observation"
+          "observe": "Observation",
+          "manual": "Manual",
+          "automatic": "Automatic"
         }
       }
     },
     "button": {
       "reset": {
         "name": "Reset learning data"
+      },
+      "request_now": {
+        "name": "Circulate now"
+      },
+      "release_now": {
+        "name": "End supplementary run"
       }
     }
   }

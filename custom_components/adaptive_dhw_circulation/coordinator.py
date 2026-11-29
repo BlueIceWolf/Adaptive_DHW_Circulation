@@ -2,20 +2,27 @@
 
 import asyncio
 from copy import deepcopy
+from dataclasses import replace
 from datetime import timedelta
 import hashlib
 import json
 import logging
 from math import isfinite
+from time import monotonic
 
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from .const import DEFAULTS, DOMAIN, INPUT_KEYS
+from .controller import (
+    ACTIVE_MODES, MIN_CONTROL_PAUSE, PumpControl, automatic_trigger,
+    control_ready, start_block,
+)
 from .observer import Observer, Reading, initial_data
 
 _LOGGER = logging.getLogger(__name__)
@@ -32,6 +39,9 @@ class CirculationCoordinator(DataUpdateCoordinator):
         self.mode_dirty = False
         self.removers = []
         self.save_lock = asyncio.Lock()
+        self.control_lock = asyncio.Lock()
+        self.control = PumpControl(self.settings, self._call_script)
+        self.control_closed = False
         self.revision = hashlib.sha256(json.dumps({
             key: self.settings.get(key) for key in
             (*INPUT_KEYS, "pump_feedback", "return_target", "flow_threshold", "max_age")
@@ -50,6 +60,16 @@ class CirculationCoordinator(DataUpdateCoordinator):
             async_track_state_change_event(self.hass, list(dict.fromkeys(filter(None, ids))),
                                            self._changed),
             self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._save_on_stop),
+        ]
+
+        if control_ready(self.settings):
+            self.removers.append(async_track_time_interval(
+                self.hass, self._control_tick, timedelta(seconds=2)))
+
+    @property
+    def modes(self):
+        return ["observe", "off", *ACTIVE_MODES] if control_ready(self.settings) else [
+            "observe", "off",
         ]
 
     @callback
@@ -71,7 +91,13 @@ class CirculationCoordinator(DataUpdateCoordinator):
             self.async_set_updated_data({"status": "Aus", "reason": "Beobachtung pausiert"})
             return
         reading = self._read(now)
-        self.async_set_updated_data(self.observer.update(reading, now, periodic=periodic))
+        if self.control.request:
+            reading = replace(reading, command=None)
+        data = self.observer.update(reading, now, periodic=periodic)
+        data["status"] = {"manual": "Manuell", "automatic": "Automatik"}.get(
+            self.mode, "Beobachtung")
+        data["control_status"] = self._control_status(data)
+        self.async_set_updated_data(data)
 
     def _read(self, now):
         def state_for(key):
@@ -124,25 +150,124 @@ class CirculationCoordinator(DataUpdateCoordinator):
             power=number("power", {"W": identity, "kW": lambda value: value * 1000}),
         )
 
+    def _control_status(self, data=None):
+        if self.control.locked:
+            return f"Ansteuerung gesperrt · {self.control.status or 'Skriptfehler'}"
+        data = data if data is not None else (self.data or {})
+        if self.mode == "automatic" and data.get("learning_progress", 0) < 100:
+            return "Beobachtungszeit läuft"
+        if self.mode in ACTIVE_MODES:
+            return self.control.status or "Bereit für Zusatzlauf"
+        return "Ansteuerung aus"
+
+    def _publish_control(self):
+        status = self._control_status()
+        if self.data.get("control_status") != status:
+            self.async_set_updated_data({**self.data, "control_status": status})
+
+    async def _call_script(self, key, data):
+        entity_id = self.settings[key]
+        _, service = entity_id.split(".", 1)
+        try:
+            async with asyncio.timeout(8):
+                await self.hass.services.async_call("script", service, data, blocking=True)
+        except Exception:
+            _LOGGER.exception("%s: Zusatzanforderung über %s fehlgeschlagen", self.name, entity_id)
+            raise
+
+    def _blocked_start(self, reading, now, at):
+        if self.control_closed or self.control.locked or self.control.request:
+            return "Ansteuerung gesperrt oder Zusatzlauf bereits angefordert"
+        if self.control.last_request is not None:
+            if at - self.control.last_request < max(MIN_CONTROL_PAUSE, self.settings["min_pause"]):
+                return "Mindestpause läuft"
+        for key in ("start_request", "stop_request"):
+            entity_id = self.settings[key]
+            state = self.hass.states.get(entity_id)
+            if state is None or state.state != "off":
+                return "Anforderungsskript fehlt oder läuft bereits"
+        off_at = self.observer.off_at
+        return start_block(reading, self.settings, now.timestamp() - off_at if off_at
+                           is not None else None)
+
+    async def _control_tick(self, _now):
+        if self.mode not in ACTIVE_MODES and self.control.request is None:
+            return
+        if self.control_lock.locked():
+            return
+        async with self.control_lock:
+            if self.control_closed:
+                return
+            now, at = dt_util.utcnow(), monotonic()
+            reading = self._read(now)
+            if self.control.request:
+                await self.control.tick(reading, at)
+            elif self.mode == "automatic":
+                trigger = automatic_trigger(reading, self.data, self.settings, now,
+                                            self.control.last_triggers)
+                if trigger and not self._blocked_start(reading, now, at):
+                    await self.control.start(at, trigger)
+            self._publish_control()
+
+    async def async_request_now(self):
+        async with self.control_lock:
+            if self.mode not in ACTIVE_MODES:
+                raise HomeAssistantError("Wähle zuerst den Betriebsmodus Manuell oder Automatik.")
+            now, at = dt_util.utcnow(), monotonic()
+            reading = self._read(now)
+            blocked = self._blocked_start(reading, now, at)
+            if blocked:
+                raise HomeAssistantError(blocked)
+            trigger = automatic_trigger(reading, self.data, self.settings, now,
+                                        self.control.last_triggers)
+            await self.control.start(at, trigger)
+            self._publish_control()
+            if self.control.locked:
+                raise HomeAssistantError(self.control.status or "Ansteuerung gesperrt")
+
+    async def async_release_now(self):
+        async with self.control_lock:
+            await self.control.release("Zusatzlauf manuell beendet")
+            self._publish_control()
+            if self.control.locked:
+                raise HomeAssistantError(self._control_status())
+
     async def async_set_mode(self, mode):
-        if mode != self.mode:
+        if mode not in self.modes:
+            raise HomeAssistantError("Die Pumpenansteuerung ist nicht freigegeben.")
+        async with self.control_lock:
+            if mode == self.mode:
+                return
+            if self.control.request:
+                await self.control.release("Betriebsmodus gewechselt")
+            if self.mode == "off" or mode == "off":
+                self.observer = Observer(self.settings, self.zone, self.observer.data)
             self.mode = mode
             self.mode_dirty = True
-            self.observer = Observer(self.settings, self.zone, self.observer.data)
+            if not self.control.locked:
+                self.control.status = None
             self._sample(dt_util.utcnow())
-            await self.async_flush()
+        await self.async_flush()
+
+    async def async_shutdown(self):
+        self.unsubscribe()
+        async with self.control_lock:
+            self.control_closed = True
+            await self.control.release("Home Assistant oder Integration beendet")
+        await self.async_flush()
 
     async def async_reset(self):
-        self.observer = Observer(self.settings, self.zone, initial_data())
-        self.observer.dirty = True
-        self._sample(dt_util.utcnow())
+        async with self.control_lock:
+            self.observer = Observer(self.settings, self.zone, initial_data())
+            self.observer.dirty = True
+            self._sample(dt_util.utcnow())
         await self.async_flush()
 
     async def _save_tick(self, _now):
         await self.async_flush()
 
     async def _save_on_stop(self, _event):
-        await self.async_flush()
+        await self.async_shutdown()
 
     async def async_flush(self):
         async with self.save_lock:

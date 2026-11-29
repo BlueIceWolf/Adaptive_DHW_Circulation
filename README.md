@@ -22,6 +22,17 @@ Falls du HACS verwendest, füge dieselbe URL unter **HACS → ⋮ → Benutzerde
 
 Kopiere `custom_components/adaptive_dhw_circulation` nach `/config/custom_components/`. Starte Home Assistant Core neu und fahre mit Schritt 3 fort.
 
+## Pumpenansteuerung ab 0.2.0
+
+Die Integration kann einen zusätzlichen Pumpenlauf anfordern. Dazu braucht die Anlage einen getrennten Eingang oder eine getrennte Anforderung neben der vorhandenen Regelung. Der Pumpenregler muss beide Anforderungen unabhängig auswerten und die Zusatzanforderung auch bei Ausfall von Home Assistant selbstständig beenden.
+
+1. Lege zwei kurze Skripte in Home Assistant an. **Zusatzlauf starten** setzt ausschließlich die separate Anforderung und gibt `duration_seconds` an den Pumpenregler weiter. **Zusatzlauf beenden** löscht ausschließlich diese Anforderung. Beide Skripte kehren direkt nach dem jeweiligen Befehl zurück. Welche Aktion sie aufrufen, hängt von deinem Regler ab.
+2. Wähle in **Einstellungen → Geräte & Dienste → Adaptive DHW Circulation → Konfigurieren** den **Warmwasseraustritt** und beide Skripte aus. Kontrolliere auch das Pumpensignal oder die separate Rückmeldung. Setze die Freigabe erst nach Prüfung der Anlage, des unabhängigen Zeitlimits und der bestehenden Regelung.
+3. Wähle am Gerät den Modus **Manuell** und nutze **Jetzt zirkulieren**. Unter **Pumpenansteuerung** siehst du den Status. Mit **Zusatzlauf beenden** kannst du die Anforderung zurücknehmen.
+4. **Automatik** fordert nach Ablauf der Beobachtungszeit Zusatzläufe bei einer per Durchfluss erkannten Entnahme oder kurz vor einem gelernten Bedarf an. Nach Neustart oder Neuladen kehren aktive Modi in **Beobachtung** zurück.
+
+Die Zusatzanforderung setzt einen gültigen Speicher-, Austritts- und Rücklaufwert sowie eine Pumpenrückmeldung voraus. Die Software setzt für aktive Zusatzläufe mindestens 60 °C am Austritt und mindestens 55 °C als Rücklaufziel an. Höher gewählte Prüfgrenzen haben Vorrang. Die Anforderung endet bei erreichtem Rücklaufziel nach der Mindestlaufzeit, bei ungültigen Messwerten, ausbleibender Pumpenrückmeldung oder nach der eingestellten Laufzeit, spätestens nach 600 Sekunden. Der Regler muss das übergebene Zeitlimit eigenständig umsetzen. Die vorhandene Regelung behält die Verantwortung für den regulären Betrieb und die Trinkwasserhygiene.
+
 ## Dashboard
 
 Lade im Menü des Integrationseintrags die **Diagnose** herunter. Lade zusätzlich das Repository als ZIP herunter, um auf das Skript unter `dashboards/` zuzugreifen. Das Dashboard-Skript übernimmt daraus die auf der Anlage vergebenen Entitäts-IDs. Installiere Mushroom über HACS, sofern es noch fehlt.
@@ -41,7 +52,7 @@ python dashboards/build_dashboard.py pfad-zur-diagnose.json
 
 ## Prüfgrenzen und Testumfang
 
-Der Startmodus ist **Beobachtung**. **Aus** pausiert das Mitprotokollieren. Beide Modi verwenden die vorhandene Pumpensteuerung. Die Integration ruft keine Pumpen- oder Wärmeerzeugeraktionen auf. Das Paket bringt daher keine aktiven Betriebsmodi oder einen Pumpen-Startknopf mit. Anlagendaten, bestehende Automationen und die Ausgangshistorie konnten ohne Zugang zur Zielinstanz nicht ausgewertet werden.
+Der Startmodus ist **Beobachtung**. **Aus** pausiert das Mitprotokollieren. Die optionalen aktiven Modi steuern eine getrennte Zusatzanforderung. Sie ändern keine Wärmeerzeugereinstellungen. Die Zielinstanz und der Anschluss der Zusatzanforderung sind vor Ort zu prüfen.
 
 Die eingestellten Temperaturgrenzen dienen der Beobachtung am Fühlerstandort. Ein Speicherfühler ersetzt dabei nicht den Austrittsfühler. Für eine aktive Änderung wären unter anderem die versorgten Wohneinheiten, der Leitungsinhalt, die anwendbaren technischen Regeln und die vorhandene Rückfallebene an der Anlage zu klären. Die Untersuchungspflicht nach § 31 TrinkwV hat eigene Voraussetzungen. Das DVGW führt W 551 (2004-04) und W 551-1 (Entwurf 2026-05) gesondert auf.
 

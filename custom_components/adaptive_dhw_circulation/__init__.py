@@ -23,6 +23,5 @@ async def async_unload_entry(hass, entry):
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
     coordinator = entry.runtime_data
-    coordinator.unsubscribe()
-    await coordinator.async_flush()
+    await coordinator.async_shutdown()
     return True

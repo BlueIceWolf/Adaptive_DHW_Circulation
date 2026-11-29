@@ -21,6 +21,15 @@ def dashboard(entities, apexcharts):
                          ("learning_progress", "learning_samples", "today_draws",
                           "today_runtime", "week_runtime", "today_starts", "cooling_rate")]),
     ]
+    circulation = groups[1][1]
+    if "control_status" in entities:
+        circulation.append(card("entity", "control_status"))
+    for key, icon in (("request_now", "mdi:play"), ("release_now", "mdi:stop")):
+        if key in entities:
+            circulation.append(card("entity", key, icon=icon, tap_action={
+                "action": "perform-action", "perform_action": "button.press",
+                "target": {"entity_id": entities[key]},
+            }))
     view = {"title": "Warmwasser", "path": "warmwasser", "type": "sections",
             "max_columns": 3, "sections": []}
     for title, cards in groups:

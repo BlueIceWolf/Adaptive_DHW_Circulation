@@ -1,4 +1,4 @@
-"""Pause or resume passive observation."""
+"""Select observation or a permitted circulation mode."""
 
 from homeassistant.components.select import SelectEntity
 
@@ -10,7 +10,9 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
 
 class CirculationMode(CirculationEntity, SelectEntity):
-    _attr_options = ["observe", "off"]
+    @property
+    def options(self):
+        return self.coordinator.modes
 
     @property
     def current_option(self):

@@ -6,6 +6,7 @@ from homeassistant import config_entries
 from homeassistant.helpers import selector
 
 from .const import DEFAULTS, DOMAIN, TEMPERATURE_KEYS
+from .controller import MAX_CONTROL_RUN, control_ready
 
 SENSORS = {
     **dict.fromkeys(TEMPERATURE_KEYS, ["sensor"]),
@@ -17,6 +18,7 @@ SENSORS = {
     "power": ["sensor"],
 }
 REQUIRED = {"tank", "return", "pump"}
+CONTROL_KEYS = ("start_request", "stop_request")
 RANGES = {
     "outlet_floor": (40, 80, 1), "return_floor": (35, 80, 1),
     "return_target": (35, 80, 1), "max_age": (30, 3600, 1),
@@ -38,6 +40,10 @@ def schema(title=False, limits=False):
         ]
         fields[field(key)] = selector.EntitySelector(selector.EntitySelectorConfig(filter=filters))
     if limits:
+        for key in CONTROL_KEYS:
+            fields[vol.Optional(key)] = selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="script"))
+        fields[vol.Required("control_approved", default=False)] = selector.BooleanSelector()
         for key, (minimum, maximum, step) in RANGES.items():
             fields[vol.Required(key)] = selector.NumberSelector(selector.NumberSelectorConfig(
                 min=minimum, max=maximum, step=step, mode=selector.NumberSelectorMode.BOX,
@@ -84,14 +90,32 @@ class CirculationConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class CirculationOptionsFlow(config_entries.OptionsFlowWithReload):
+    def _control_errors(self, values):
+        if not values.get("control_approved"):
+            return {}
+        if not control_ready(values) or values["min_run"] > MAX_CONTROL_RUN:
+            return {"base": "invalid_control"}
+        scripts = {values[key] for key in CONTROL_KEYS}
+        pump = values.get("pump_feedback") or values["pump"]
+        for entry in self.hass.config_entries.async_entries(DOMAIN):
+            if entry.entry_id == self.config_entry.entry_id:
+                continue
+            config = {**entry.data, **entry.options}
+            if control_ready(config) and (
+                scripts.intersection(config[key] for key in CONTROL_KEYS)
+                or pump == (config.get("pump_feedback") or config.get("pump"))
+            ):
+                return {"base": "duplicate_control"}
+        return {}
+
     async def async_step_init(self, user_input=None):
         errors = {}
         if user_input is not None:
-            errors = validate(user_input)
+            errors = validate(user_input) or self._control_errors(user_input)
             if not errors:
                 # Store explicit empties so a removed optional input stays removed.
                 return self.async_create_entry(
-                    data={**dict.fromkeys(SENSORS), **user_input},
+                    data={**dict.fromkeys((*SENSORS, *CONTROL_KEYS)), **user_input},
                 )
         values = user_input or {**DEFAULTS, **self.config_entry.data, **self.config_entry.options}
         return self.async_show_form(

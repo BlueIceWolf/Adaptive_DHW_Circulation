@@ -1,4 +1,4 @@
-"""Expose an explicit learning reset action."""
+"""Expose manual pump requests and a learning reset."""
 
 from homeassistant.components.button import ButtonEntity
 from homeassistant.const import EntityCategory
@@ -7,7 +7,10 @@ from .entity import CirculationEntity
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    async_add_entities([ResetButton(entry, "reset")])
+    buttons = [ResetButton(entry, "reset")]
+    if "manual" in entry.runtime_data.modes:
+        buttons.extend((RequestButton(entry, "request_now"), ReleaseButton(entry, "release_now")))
+    async_add_entities(buttons)
 
 
 class ResetButton(CirculationEntity, ButtonEntity):
@@ -15,3 +18,13 @@ class ResetButton(CirculationEntity, ButtonEntity):
 
     async def async_press(self):
         await self.coordinator.async_reset()
+
+
+class RequestButton(CirculationEntity, ButtonEntity):
+    async def async_press(self):
+        await self.coordinator.async_request_now()
+
+
+class ReleaseButton(CirculationEntity, ButtonEntity):
+    async def async_press(self):
+        await self.coordinator.async_release_now()

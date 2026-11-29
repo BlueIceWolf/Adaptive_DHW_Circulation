@@ -56,14 +56,20 @@
           "flow_threshold": "Mindestfluss für Entnahme (l/min)",
           "half_life": "Halbwertszeit der Lernwerte (Tage)",
           "observe_days": "Beobachtungszeitraum (Tage)",
-          "prediction_threshold": "Mindestwahrscheinlichkeit für Prognose (%)"
-        }
+          "prediction_threshold": "Mindestwahrscheinlichkeit für Prognose (%)",
+          "start_request": "Skript für Zusatzlauf starten",
+          "stop_request": "Skript für Zusatzlauf beenden",
+          "control_approved": "Anlage geprüft, vorhandene Regelung und unabhängige Laufzeitbegrenzung bestätigt"
+        },
+        "description": "Die Skripte dürfen nur eine separate Zusatzanforderung setzen und löschen. Das Startskript bekommt duration_seconds. Die Zusatzanforderung muss auch ohne Home Assistant zeitlich begrenzt sein."
       }
     },
     "error": {
       "feedback_required": "Wähle bei einem Skript zusätzlich den tatsächlichen Pumpenstatus.",
       "duplicate_temperature": "Wähle für jede Temperatur einen eigenen Fühler.",
-      "invalid_limits": "Prüfe die Reihenfolge der Temperatur- und Zeitgrenzen."
+      "invalid_limits": "Prüfe die Reihenfolge der Temperatur- und Zeitgrenzen.",
+      "invalid_control": "Für die Freigabe sind der Austrittsfühler, zwei getrennte Skripte und eine Mindestlaufzeit bis 600 Sekunden erforderlich.",
+      "duplicate_control": "Pumpenrückmeldung oder Skript wird bereits für einen anderen Kreis verwendet."
     }
   },
   "entity": {
@@ -145,6 +151,9 @@
       },
       "hygiene": {
         "name": "Temperaturüberwachung"
+      },
+      "control_status": {
+        "name": "Pumpenansteuerung"
       }
     },
     "binary_sensor": {
@@ -163,13 +172,21 @@
         "name": "Betriebsmodus",
         "state": {
           "off": "Aus",
-          "observe": "Beobachtung"
+          "observe": "Beobachtung",
+          "manual": "Manuell",
+          "automatic": "Automatik"
         }
       }
     },
     "button": {
       "reset": {
         "name": "Lernwerte zurücksetzen"
+      },
+      "request_now": {
+        "name": "Jetzt zirkulieren"
+      },
+      "release_now": {
+        "name": "Zusatzlauf beenden"
       }
     }
   }
