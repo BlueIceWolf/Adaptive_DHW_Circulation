@@ -2,17 +2,21 @@
 
 Lokale Home-Assistant-Integration für die Beobachtungsphase einer Warmwasserzirkulation. Sie zeichnet Pumpenläufe, Temperaturen und erkannte Entnahmen auf und zeigt, wann eine adaptive Steuerung voraussichtlich starten oder stoppen würde. Einträge für mehrere Zirkulationskreise werden getrennt geführt.
 
-## Installation über HACS
+## Installation über den Marketplace
 
-[![Repository in HACS öffnen](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=BlueIceWolf&repository=Adaptive_DHW_Circulation&category=integration)
+[![Im Home Assistant Marketplace öffnen](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=BlueIceWolf&repository=Adaptive_DHW_Circulation&category=integration)
 
-1. Öffne den HACS-Link. Alternativ füge in **HACS → ⋮ → Benutzerdefinierte Repositories** die URL `https://github.com/BlueIceWolf/Adaptive_DHW_Circulation` mit der Kategorie **Integration** hinzu.
-2. Öffne **Adaptive DHW Circulation** in HACS, wähle **Herunterladen** und starte Home Assistant Core neu.
+1. Öffne den Link oben oder gehe ab Home Assistant 2026.11 zu **Einstellungen → Marketplace → Aus Link hinzufügen**. Füge `https://github.com/BlueIceWolf/Adaptive_DHW_Circulation` hinzu und wähle bei Bedarf **Integration**. Verbinde GitHub, falls Home Assistant danach fragt.
+2. Öffne **Adaptive DHW Circulation** und installiere die Integration. Starte Home Assistant Core neu, falls Home Assistant dazu auffordert.
 3. Öffne **Einstellungen → Geräte & Dienste → Integration hinzufügen** und wähle **Adaptive DHW Circulation**.
 4. Vergib einen Namen und wähle **Warmwasserspeicher**, **Zirkulationsrücklauf** und **Pumpensignal**. Bei einem Skript ist eine separate Entität für den tatsächlichen Pumpenstatus erforderlich.
 5. Ergänze möglichst den Fühler am Warmwasseraustritt und das Signal für die Warmwasserbereitung. Verwende als Durchflusssensor nur ein Signal für tatsächliche Warmwasserentnahmen. Ein Sensor, der auch den reinen Zirkulationsvolumenstrom misst, verfälscht die Entnahmeerkennung.
 
 Die Beobachtung beginnt sofort. Prüfe auf der Geräteseite die Messwerte und die simulierte Entscheidung. Passe bei Bedarf das maximale Messwertalter an die Meldeintervalle deiner Fühler an. Die Beobachtungsphase ist standardmäßig auf 14 Tage ausgelegt.
+
+### Ältere Home-Assistant-Versionen
+
+Falls du HACS verwendest, füge dieselbe URL unter **HACS → ⋮ → Benutzerdefinierte Repositories** als **Integration** hinzu. Lade sie herunter, starte Home Assistant Core neu und fahre mit Schritt 3 fort.
 
 ### Manuelle Installation
 
