@@ -305,6 +305,15 @@ class CirculationCoordinator(DataUpdateCoordinator):
                 return
             now, at = dt_util.utcnow(), monotonic()
             reading = self._read(now)
+            # Recover a latched control lock only after both the command switch and
+            # the configured pump feedback confirm that circulation is stopped.
+            if self.control.locked:
+                actuator = self.hass.states.get(control_switch(self.settings))
+                if actuator is not None and actuator.state == "off" and reading.pump is False:
+                    self.control.locked = False
+                    self.control.request = None
+                    self.control.status = None
+                    self.reconcile = False
             if continuous(self.settings) and self.mode == "automatic":
                 await self._continuous_tick(reading, at)
                 self._publish_control()
