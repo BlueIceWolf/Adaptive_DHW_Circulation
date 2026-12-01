@@ -24,7 +24,7 @@ class AdaptiveEditor extends HTMLElement {
     this.shadowRoot.innerHTML=`<style>:host{display:grid;gap:12px;padding:8px}label{display:flex;gap:8px;align-items:center}input,select{font:inherit;color:inherit;background:var(--card-background-color);padding:7px;max-width:100%;border:1px solid var(--divider-color);border-radius:8px}label.field{align-items:stretch;flex-direction:column}</style>
       <label class="field">${t("system")}<select name="device"><option value="">${list.length===1?e(list[0].name):"—"}</option>${list.map(d=>'<option value="'+e(d.id)+'" '+(c.device===d.id?"selected":"")+'>'+e(d.name)+'</option>').join("")}</select></label>
       <label class="field">${t("title")}<input name="title" value="${e(c.title)}"></label>
-      ${["compact","schema","statistics","learning","animation","controls"].map(k=>'<label><input type="checkbox" name="'+k+'" '+(c[k]!==false?"checked":"")+'>'+t(k)+'</label>').join("")}${this.error?e(this.error):""}`;
+      ${["compact","schema","statistics","learning","schedule","animation","controls"].map(k=>'<label><input type="checkbox" name="'+k+'" '+(c[k]!==false?"checked":"")+'>'+t(k)+'</label>').join("")}${this.error?e(this.error):""}`;
   }
 }
 if(!customElements.get(TAG))customElements.define(TAG,AdaptiveCard);

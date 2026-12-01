@@ -91,6 +91,13 @@ class AdaptiveCard extends HTMLElement {
     this.shadowRoot.addEventListener("click",ev=>{
       const b=ev.target.closest("button[data-action]");if(b&&!b.disabled)this.action(b.dataset.action);
     });
+    this.shadowRoot.addEventListener("change",ev=>{
+      const input=ev.target;
+      if(input.dataset.day){
+        const next=JSON.parse(JSON.stringify(this.schedule)),day=Number(input.dataset.day),index=Number(input.dataset.index);
+        next.days[day][index][input.dataset.field]=input.value;this.saveSchedule(next);
+      }else if(input.dataset.action?.startsWith("window-toggle-"))this.action(input.dataset.action);
+    });
   }
   static getConfigElement(){return document.createElement(TAG+"-editor")}
   static getStubConfig(){return {type:"custom:"+TAG}}
@@ -100,7 +107,7 @@ class AdaptiveCard extends HTMLElement {
     if(!c || (c.device!=null && typeof c.device!=="string"))throw Error("Invalid circulation device");
     this.c={compact:true,...c};this.reset();if(this.h)this.resolve();this.render();
   }
-  reset(){this.generation++;this.system=null;this.s={};this.detail=null;this.data=null;this.history=null;this.error=null;this.modelRequest=null;this.historyRequest=null;this.busy=false}
+  reset(){this.generation++;this.system=null;this.s={};this.detail=null;this.data=null;this.schedule=null;this.history=null;this.error=null;this.modelRequest=null;this.historyRequest=null;this.busy=false}
   set hass(h){
     const prev=this.h;this.h=h;if(!this.c)return;
     if(!prev||prev.entities!==h.entities||prev.devices!==h.devices||prev.connection!==h.connection){this.resolve();return}
@@ -134,17 +141,30 @@ class AdaptiveCard extends HTMLElement {
       requests.push(req.then(d=>{if(this.system?.id===key)this.data=d}).finally(()=>{if(this.modelRequest===req)this.modelRequest=null}));
     }
     if(name==="statistics"&&!this.history&&!this.historyRequest){
-      const end=Date.now()/1000,start=end-86400;
-      const ids=["tank","outlet","return"].map(k=>system.entities[k]).filter(Boolean);
+      const end=Date.now()/1000,start=end-14*86400;
+      const ids=["tank","outlet","return","pump"].map(k=>system.entities[k]).concat(system.inputs?.heating||[]).filter(Boolean);
       const req=this.historyRequest=ids.length?h.callWS({type:"history/history_during_period",start_time:new Date(start*1000).toISOString(),end_time:new Date(end*1000).toISOString(),entity_ids:ids,minimal_response:true,no_attributes:true}):Promise.resolve({});
-      requests.push(req.then(series=>{if(this.system?.id===key)this.history={series,start,end}}).finally(()=>{if(this.historyRequest===req)this.historyRequest=null}));
+      requests.push(req.then(async series=>{
+        if(this.system?.id!==key)return;
+        const candidates=historicalDraws(series,{...system.entities,heating:system.inputs?.heating},start,end);
+        this.history={series,start,end,candidates};
+        if(candidates.length){
+          try{this.history.imported=await h.callWS({type:DOMAIN+"/history/import",device:key,draws:candidates})}
+          catch(err){this.error=err.message||String(err)}
+        }
+      }).finally(()=>{if(this.historyRequest===req)this.historyRequest=null}));
+    }
+    if(name==="schedule"&&!this.schedule){
+      const req=h.callWS({type:DOMAIN+"/schedule",device:key});
+      requests.push(req.then(data=>{if(this.system?.id===key)this.schedule=data}));
     }
     const results=await Promise.allSettled(requests);
     if(this.system?.id===key){const bad=results.find(r=>r.status==="rejected");if(bad)this.error=bad.reason?.message||String(bad.reason);this.render()}
   }
   async action(k){
     if(k==="retry"){this.error=null;if(this.detail){const d=this.detail;this.detail=null;await this.details(d)}else await this.resolve();return}
-    if(["statistics","learning"].includes(k)){await this.details(k);return}
+    if(["statistics","learning","schedule"].includes(k)){await this.details(k);return}
+    if(k.startsWith("window-")){await this.editSchedule(k);return}
     if(this.busy||!this.system)return;
     const mode=["automatic","manual","observe","off"].includes(k);
     const id=this.system.entities[mode?"mode":k];
@@ -153,6 +173,26 @@ class AdaptiveCard extends HTMLElement {
     try{await this.h.callService(mode?"select":"button",mode?"select_option":"press",mode?{entity_id:id,option:k}:{entity_id:id})}
     catch(e){if(this.system?.id===key)this.error=e.message||String(e)}
     finally{if(this.system?.id===key){this.busy=false;this.render()}}
+  }
+  async editSchedule(action){
+    if(!this.schedule||this.busy)return;
+    const parts=action.split("-");const op=parts[1],day=Number(parts[2]),index=Number(parts[3]);
+    if(!Number.isInteger(day)||day<0||day>6)return;
+    const next=JSON.parse(JSON.stringify(this.schedule));next.days[day]??=[];
+    if(op==="add")next.days[day].push({start:"07:00",end:"08:00",enabled:true});
+    else if(op==="remove")next.days[day].splice(index,1);
+    else if(op==="toggle")next.days[day][index].enabled=!next.days[day][index].enabled;
+    else if(op==="copyworkdays"){for(const d of [0,1,2,3,4])if(d!==day)next.days[d]=JSON.parse(JSON.stringify(next.days[day]));}
+    else if(op==="copyweekend"){for(const d of [5,6])if(d!==day)next.days[d]=JSON.parse(JSON.stringify(next.days[day]));}
+    else return;
+    await this.saveSchedule(next);
+  }
+  async saveSchedule(next){
+    this.busy=true;this.error=null;this.render();
+    try{
+      this.schedule=await this.h.callWS({type:DOMAIN+"/schedule/save",device:this.system.id,schedule:next});
+    }catch(err){this.error=err.message||String(err)}
+    finally{this.busy=false;this.render()}
   }
   render(){
     if(!this.c||!this.h)return;
@@ -187,9 +227,9 @@ class AdaptiveCard extends HTMLElement {
         html+='<div class="actions">'+["automatic","manual","observe","off"].map(k=>b(k,this.busy||!options.includes(k),mode===k)).join("")+
           ["request_now","release_now","calibrate"].map(k=>b(k,this.busy||!active||!s[k]||s[k].state==="unavailable"||(k==="calibrate"&&this.system.profile==="dvgw"))).join("")+"</div>";
       }
-      html+='<div class="links">'+["statistics","learning"].filter(k=>c[k]!==false).map(k=>b(k,false,this.detail===k)).join("")+
+      html+='<div class="links">'+["statistics","learning","schedule"].filter(k=>c[k]!==false).map(k=>b(k,false,this.detail===k)).join("")+
         (c.controls!==false?'<a href="/config/devices/device/'+encodeURIComponent(this.system.id)+'">'+t("settings")+"</a>":"")+"</div>";
-      if(this.detail && c[this.detail]!==false)html+=this.data?(this.detail==="statistics"?statsPanel(h,this.data,this.history,this.system,s,this.error):modelPanels(h,this.data,format)):t(this.error?"unavailable":"loading");
+      if(this.detail && c[this.detail]!==false)html+=this.detail==="schedule"?(this.schedule?schedulePanel(h,this.schedule,this.busy):t(this.error?"unavailable":"loading")):this.data?(this.detail==="statistics"?statsPanel(h,this.data,this.history,this.system,s,this.error):modelPanels(h,this.data,format)):t(this.error?"unavailable":"loading");
     }
     if(this.error)html+='<p class="notice" role="alert">'+e(this.error)+" "+b("retry")+"</p>";
     this.shadowRoot.innerHTML='<style>'+cardCSS+'</style><ha-card class="'+(c.compact?"compact":"")+'">'+html+"</ha-card>";

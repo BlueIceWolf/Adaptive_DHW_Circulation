@@ -50,6 +50,7 @@ class CoordinatorTests(unittest.TestCase):
         self.hass = SimpleNamespace(config=SimpleNamespace(time_zone="UTC"), states=states,
                                     bus=Mock())
         self.saved = {}
+        self.learned = None
         self.commands = []
         self.reading = Reading(pump=False, tank=62, outlet=28, return_temp=29)
 
@@ -57,12 +58,18 @@ class CoordinatorTests(unittest.TestCase):
         c = self.module.CirculationCoordinator(self.hass, self.entry)
         async def save(payload):
             self.saved = deepcopy(payload)
+        async def save_learning(payload):
+            self.learned = deepcopy(payload)
         async def switch(on):
             self.commands.append(on)
             self.state.state = "on" if on else "off"
             self.reading = replace(self.reading, pump=on)
         c.store = SimpleNamespace(async_load=AsyncMock(return_value=deepcopy(self.saved)),
                                   async_save=save)
+        c.learning_store = SimpleNamespace(async_load=AsyncMock(return_value=deepcopy(self.learned)),
+                                           async_save=save_learning)
+        c.schedule_store = SimpleNamespace(async_load=AsyncMock(return_value=None),
+                                           async_save=AsyncMock())
         c._read = lambda _: self.reading
         c._set_pump_switch = c.control.invoke = switch
         await c.async_initialize()
@@ -102,7 +109,7 @@ class CoordinatorTests(unittest.TestCase):
     @run_with_immediate_switch_mock
     async def test_damaged_model_preserves_base_control(self):
         await self.boot()
-        self.saved["model"] = {"runs": None}
+        self.learned = {"version": 1, "model": {"runs": None}, "backup": None}
         with self.assertLogs(self.module._LOGGER, level="ERROR"):
             c = await self.boot()
         self.assertEqual(c.mode, "automatic")
@@ -110,6 +117,30 @@ class CoordinatorTests(unittest.TestCase):
         c.observer.off_at -= 200
         await c._control_tick(START)
         self.assertEqual(self.commands, [True])
+
+    @run_with_immediate_switch_mock
+    async def test_learning_survives_settings_change_and_reload(self):
+        first = await self.boot()
+        first.observer.data["runs"].append({"seconds": 90, "usable": False, "supply": 48,
+                                             "started": START.timestamp(),
+                                             "ended": START.timestamp() + 90})
+        first.observer.dirty = True
+        await first.async_flush()
+        saved_model = deepcopy(self.learned["model"])
+        self.entry.options["return_target"] = 57
+        restarted = await self.boot()
+        self.assertEqual(restarted.observer.data, saved_model)
+        self.assertTrue(self.learned["backup"])
+
+    @run_with_immediate_switch_mock
+    async def test_legacy_hash_mismatch_migrates_existing_model(self):
+        legacy = self.module.initial_data()
+        legacy["since"] = START.timestamp() - 86400
+        self.saved = {"model": deepcopy(legacy), "inputs": "old-config-hash", "mode": "observe"}
+        self.entry.options["return_target"] = 58
+        c = await self.boot()
+        self.assertEqual(c.observer.data["since"], legacy["since"])
+        self.assertEqual(self.learned["version"], 1)
 
     @run_with_immediate_switch_mock
     async def test_supplementary_leaves_external_run_alone(self):

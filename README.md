@@ -9,6 +9,8 @@ Lokale Home-Assistant-Regelung für eine Warmwasserzirkulationspumpe. Installati
 3. Das zur Anlage passende Temperaturprofil wählen, Grenzwerte sowie Lauf- und Pausenzeiten prüfen, dann die Pumpenansteuerung freigeben. Die erste Freigabe für eigenständigen Betrieb aktiviert Automatik. Spätere Änderungen am Betriebsmodus überleben Neustarts. Bestehende Einträge behalten beim Update den ergänzenden Betrieb.
 4. Für individuellen Betrieb die Temperaturregelung nach Wunsch aktivieren. Gleiche Start- und Endzeit gilt für den ganzen Tag. Ein zweites Zeitfenster und Fenster über Mitternacht sind möglich. Außerhalb des Fensters bleiben manuelle Starts, erkannte Entnahmen und belastbare Prognosen verfügbar.
 
+Komfortzeiten lassen sich außerdem in der Kartenansicht **Zeitplanung** je Wochentag mit mehreren Fenstern pflegen, aktivieren und auf Werktage oder das Wochenende kopieren. Der Wochenplan wird getrennt von den Lerndaten gespeichert. Änderungen werden sofort für die temperaturgeführte Komfortregelung übernommen.
+
 ## Vom ersten Lauf zur Vorhersage
 
 Bei warmem Speicher, kühlem Rücklauf, bestätigtem Pumpenstillstand und abgelaufener Mindestpause startet die Automatik einen Kalibrierungslauf. Eine erkannte Entnahme oder Warmwasserbereitung verschiebt ihn. Ein kalter Austritt darf sich bei laufender Pumpe erwärmen. Für feste Zielwerte muss der Speicher die konfigurierte Austrittsgrenze erreichen. Optional kann das individuelle Profil den WW-Sollwert mit einstellbarer Toleranz verwenden. Beispiel: 52 °C Soll und 5,5 K Toleranz erlauben den Anlauf ab 46,5 °C am Speicher. Der Rücklauf beendet den Lauf nach Erreichen des Ziels, acht Sekunden Haltezeit und Mindestlaufzeit. Die Zeitgrenze beendet auch erfolglose Läufe.
@@ -26,13 +28,13 @@ Im eigenständigen DVGW-Profil fordert Automatik **durchgehenden Pumpenbetrieb**
 | Optionaler Messwert fehlt | Die zugehörige Auswertung entfällt. Beim Sollwert kann ein fester Ersatzwert hinterlegt werden. Ein konfiguriertes Freigabesignal der Warmwasserbereitung muss für Komfortstarts gültig sein. |
 | Pflichtfühler ungültig oder veraltet | Temperaturgeführte Läufe werden gesperrt bzw. beendet. Im hygienischen Dauerbetrieb bleibt die Pumpe angefordert und die Überwachung meldet die Abweichung. |
 | Pumpe oder Schalter unerreichbar | Fehlende Rückmeldung oder Schaltfehler werden angezeigt. Begrenzte Schaltläufe fordern bei Abbruch Aus an. Nach Schaltsperre Hardware prüfen und Integration neu laden. Im Dauerbetrieb wird eine fehlgeschlagene Einschaltung mit Abstand erneut angefordert. |
-| Lernwerte fehlerhaft | Ungültige Modellsätze werden neu aufgebaut. Die Grundregelung arbeitet mit Messwerten und eingestellten Grenzen weiter. |
+| Lernwerte fehlerhaft | Das letzte gültige Lernmodell wird wiederhergestellt, wenn verfügbar. Bei beschädigtem Speicher überschreibt ein leeres Modell die vorhandenen Daten nicht. Die Grundregelung arbeitet mit Messwerten und eingestellten Grenzen weiter. |
 | HA-Neustart | Modus und Lernwerte werden geladen. Im eigenständigen Automatikbetrieb wird der Schalter abgeglichen. Eine unterbrochene Komfortanforderung beginnt bei Bedarf neu. Im Dauerbetrieb bleibt eine bereits eingeschaltete Pumpe an. |
 | HA vollständig ausgefallen | Software kann weder schalten noch alarmieren. Der Sensor **Betrieb bei HA-Ausfall** zeigt die Einschränkung vorab an. |
 
 Im Repository ist kein konkreter Pumpenaktor mit geprüftem Verhalten bei Verbindungsverlust und Netzwiederkehr hinterlegt. Für erforderlichen Dauerbetrieb kommen beispielsweise ein geeigneter autonomer Pumpenregler oder eine fachgerecht ausgelegte Vorrangschaltung infrage. Ein vom HA unabhängiger Zeitplan eignet sich nur, wenn er das geforderte Betriebsprofil tatsächlich einhält. Eine zeitgesteuerte Abschaltung allein stellt keine Grundzirkulation sicher. Vor Ort prüfen: HA anhalten, Netzwerkverbindung trennen, Spannungsversorgung wiederherstellen und den tatsächlichen Pumpenlauf separat kontrollieren. Bei Stromausfall benötigt auch eine lokale Regelung eine verfügbare Energieversorgung.
 
-## Dashboard-Karte ab 0.8.0
+## Dashboard-Karte ab 0.9.0
 
 ![Adaptive DHW Circulation Card mit Beispieldaten](docs/card.png)
 
@@ -43,7 +45,7 @@ Im Repository ist kein konkreter Pumpenaktor mit geprüftem Verhalten bei Verbin
 
 ![Grafischer Karteneditor im dunklen Theme](docs/editor.png)
 
-Die Abbildungen zeigen die ausgelieferte Karte im Browser mit simulierten Messwerten. Die aktuelle Pumpenrückmeldung steuert das Fließbild. Die Rohrfarben folgen der gemessenen Temperatur. **Statistik** lädt beim Öffnen die letzten 24 Stunden aus der HA-Historie sowie die gespeicherten Läufe, Entnahmen und Lernwerte. Grau schraffierte Viertelstunden haben keine Beobachtung. Bei Durchflussmessung gemeldete Entnahmen und thermisch abgeleitete Ereignisse sind gekennzeichnet. Prognosen beziehen sich auf die Zeit bis zum Rücklaufziel. Der Gesamtlauf kann länger dauern. Zeitangaben für ältere Auskühlkurven können fehlen.
+Die Abbildungen zeigen die ausgelieferte Karte im Browser mit simulierten Messwerten. Die aktuelle Pumpenrückmeldung steuert das Fließbild. Die Rohrfarben folgen der gemessenen Temperatur. **Statistik** lädt beim Öffnen bis zu 14 Tage aus der HA-Historie sowie die gespeicherten Läufe, Entnahmen und Lernwerte. Erkannte historische Hinweise werden nur dann importiert, wenn die Austrittstemperatur bei ausgeschalteter Pumpe ansteigt und die Rücklauf-/Speichertemperaturen keinen Hinweis auf einen Ladezyklus geben. Sie werden als thermisch abgeleitet gespeichert und durch den Zeitraum dedupliziert. Grau schraffierte Viertelstunden haben keine Beobachtung. Prognosen beziehen sich auf die Zeit bis zum Rücklaufziel. Der Gesamtlauf kann länger dauern. Zeitangaben für ältere Auskühlkurven können fehlen.
 
 ### Manuelle Ressource und minimales YAML
 
@@ -52,7 +54,7 @@ Bei YAML-verwalteten Ressourcen unter `lovelace.resources` eintragen. Bei einer 
 ```yaml
 lovelace:
   resources:
-    - url: /adaptive_dhw_circulation/adaptive-dhw-circulation-card.js?v=0.8.0
+    - url: /adaptive_dhw_circulation/adaptive-dhw-circulation-card.js?v=0.9.0
       type: module
 ```
 

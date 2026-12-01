@@ -3,9 +3,7 @@
 import asyncio
 from copy import deepcopy
 from dataclasses import replace
-from datetime import timedelta
-import hashlib
-import json
+from datetime import datetime, timedelta
 import logging
 from math import isfinite
 from time import monotonic
@@ -25,6 +23,7 @@ from .controller import (
 )
 from .safety import hygiene_issues, hygiene_status
 from .observer import Observer, Reading, initial_data
+from .learning import record
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -34,7 +33,12 @@ class CirculationCoordinator(DataUpdateCoordinator):
         super().__init__(hass, _LOGGER, name=entry.title, config_entry=entry)
         self.settings = {**DEFAULTS, **entry.data, **entry.options}
         self.zone = dt_util.get_time_zone(hass.config.time_zone)
+        # Operational state and learned observations have separate lifetimes.  In
+        # particular, changing an entity or a control option must never invalidate
+        # the learned model.
         self.store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
+        self.learning_store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.learning")
+        self.schedule_store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.schedule")
         self.observer = None
         self.mode = "observe"
         self.mode_dirty = False
@@ -47,14 +51,8 @@ class CirculationCoordinator(DataUpdateCoordinator):
         self.model_warning = None
         self.continuous_command = None
         self.reconcile = True
-        self.revision = hashlib.sha256(json.dumps({
-            key: self.settings.get(key) for key in
-            (*INPUT_KEYS, "pump_feedback", "control_type", "temperature_profile", "return_target",
-             "outlet_floor", "return_floor", "use_dhw_setpoint", "dhw_setpoint",
-             "dhw_setpoint_entity", "outlet_tolerance", "flow_threshold", "max_age",
-             *(key for key in ("tank_offset", "outlet_offset", "return_offset")
-               if self.settings[key]))
-        }, sort_keys=True).encode()).hexdigest()
+        self.model_corrupt = False
+        self.learning_backup = None
 
     async def async_initialize(self):
         storage_failed = False
@@ -67,19 +65,72 @@ class CirculationCoordinator(DataUpdateCoordinator):
             saved = {}
         if not isinstance(saved, dict):
             saved = {}
-        data = saved.get("model") if saved.get("inputs") == self.revision else None
-        self.observer = Observer(self.settings, self.zone, data or initial_data())
+        learning = None
+        if not storage_failed:
+            try:
+                learning = await self.learning_store.async_load()
+            except (HomeAssistantError, ValueError, OSError):
+                _LOGGER.exception("Lernmodell konnte nicht geladen werden")
+                self.model_warning = "Lernspeicher beschädigt; Sicherung wird geprüft"
+        try:
+            schedule = await self.schedule_store.async_load()
+        except (HomeAssistantError, ValueError, OSError):
+            _LOGGER.exception("Zeitplanung konnte nicht geladen werden")
+            schedule = None
+        if self._valid_schedule(schedule):
+            self.settings["comfort_windows"] = schedule["days"]
+        else:
+            days = [[] for _ in range(7)]
+            for key in ("comfort_start", "second_start"):
+                start = self.settings.get(key)
+                end = self.settings.get("comfort_end" if key == "comfort_start" else "second_end")
+                if start and end:
+                    for day in days:
+                        day.append({"start": str(start)[:5], "end": str(end)[:5], "enabled": True})
+            schedule = {"version": 1, "days": days}
+            self.settings["comfort_windows"] = days
+            try:
+                await self.schedule_store.async_save(schedule)
+            except (HomeAssistantError, ValueError, OSError):
+                _LOGGER.exception("Standard-Zeitplan konnte nicht gesichert werden")
+        # One-time recovery from the former combined store.  Deliberately ignore
+        # its inputs hash: it was the source of ordinary settings edits erasing data.
+        if not isinstance(learning, dict) and isinstance(saved, dict):
+            legacy = saved.get("model")
+            if isinstance(legacy, dict):
+                learning = {"version": 1, "model": legacy, "backup": None}
+        if isinstance(learning, dict):
+            candidate = learning.get("model")
+            backup = learning.get("backup")
+            if learning.get("version") != 1:
+                candidate = None
+                self.model_corrupt = True
+                self.model_warning = "Lernmodell-Version nicht unterstützt; Speicher bleibt erhalten"
+            if self._valid_model(candidate):
+                self.learning_backup = deepcopy(candidate)
+            elif self._valid_model(backup):
+                candidate = backup
+                self.learning_backup = deepcopy(backup)
+                self.model_warning = "Lernmodell aus letzter Sicherung wiederhergestellt"
+            else:
+                candidate = None
+                self.model_corrupt = True
+                self.model_warning = "Lernmodell beschädigt; unverändert zur Wiederherstellung erhalten"
+                _LOGGER.error("Lernmodell und Sicherung sind ungültig; Speicher bleibt unangetastet")
+            if candidate is not None:
+                self.observer = Observer(self.settings, self.zone, candidate)
+        if self.observer is None:
+            self.observer = Observer(self.settings, self.zone, initial_data())
         self.mode = restore_mode(saved.get("mode"), self.settings)
         if not storage_failed and standalone(self.settings) and control_ready(self.settings) and (
                 saved.get("control_type") != "standalone" or not saved.get("approved")):
             self.mode = "automatic"
             self.mode_dirty = True
-        if saved.get("inputs") == self.revision:
-            self.calibration_attempt = saved.get("calibration_attempt", 0) or 0
+        self.calibration_attempt = saved.get("calibration_attempt", 0) or 0
         if saved.get("approved") != control_ready(self.settings):
             self.mode_dirty = True
         self._sample(dt_util.utcnow())
-        if not storage_failed:
+        if not storage_failed and not self.model_corrupt:
             await self.async_flush()
         ids = [self.settings.get(key) for key in (*INPUT_KEYS, "pump_feedback", "dhw_setpoint_entity")]
         self.removers = [
@@ -130,7 +181,10 @@ class CirculationCoordinator(DataUpdateCoordinator):
             data = self.observer.update(reading, now, periodic=periodic)
         except (KeyError, TypeError, ValueError, IndexError, ArithmeticError):
             _LOGGER.exception("Ungültige Lernwerte verworfen")
-            self.model_warning = "Lernwerte neu aufgebaut"
+            self.model_warning = "Lernmodell beschädigt; neue Messung läuft ohne Überschreiben des Speichers"
+            self.model_corrupt = True
+            # Keep control alive with an in-memory fallback, but never persist it
+            # over the unreadable model or its backup.
             self.observer = Observer(self.settings, self.zone, initial_data())
             data = self.observer.update(reading, now, periodic=periodic)
         runs = self.observer.data["runs"]
@@ -441,16 +495,112 @@ class CirculationCoordinator(DataUpdateCoordinator):
 
     async def async_flush(self):
         async with self.save_lock:
+            if self.model_corrupt:
+                return
             if not (self.observer.dirty or self.mode_dirty):
                 return
-            self.observer.dirty = self.mode_dirty = False
-            payload = {"model": deepcopy(self.observer.data), "mode": self.mode, "inputs": self.revision,
+            model = deepcopy(self.observer.data)
+            if not self._valid_model(model):
+                self.model_warning = "Ungültiges Lernmodell nicht gespeichert"
+                return
+            model_payload = {"version": 1, "model": model,
+                             "backup": deepcopy(self.learning_backup or model)}
+            state_payload = {"mode": self.mode,
                        "control_type": self.settings["control_type"],
                        "approved": control_ready(self.settings),
                        "calibration_attempt": self.calibration_attempt}
             try:
-                await self.store.async_save(payload)
+                # Persist the model first.  The store's previous valid model is
+                # retained as a rollback copy in the same atomic HA Store write.
+                await self.learning_store.async_save(model_payload)
+                self.learning_backup = model
+                await self.store.async_save(state_payload)
+                self.observer.dirty = self.mode_dirty = False
             except (HomeAssistantError, ValueError, OSError):
                 self.observer.dirty = True
                 self.model_warning = "Speicherfehler: Änderungen noch nicht gesichert"
                 _LOGGER.exception("Betriebszustand konnte nicht gesichert werden")
+
+    @staticmethod
+    def _valid_model(model):
+        """Reject partial/corrupt models instead of replacing them with empties."""
+        return (isinstance(model, dict)
+                and isinstance(model.get("profile"), list)
+                and len(model["profile"]) > 0
+                and isinstance(model.get("runs"), list)
+                and isinstance(model.get("cooldowns"), list)
+                and isinstance(model.get("draws"), list))
+
+    @staticmethod
+    def _valid_schedule(schedule):
+        if not isinstance(schedule, dict) or schedule.get("version") != 1:
+            return False
+        days = schedule.get("days")
+        if not isinstance(days, list) or len(days) != 7:
+            return False
+        for day in days:
+            if not isinstance(day, list) or len(day) > 24:
+                return False
+            for item in day:
+                if (not isinstance(item, dict)
+                        or not isinstance(item.get("enabled", True), bool)
+                        or any(not isinstance(item.get(key), str)
+                               or len(item[key]) != 5 or item[key][2] != ":"
+                               for key in ("start", "end"))):
+                    return False
+                for key in ("start", "end"):
+                    if not item[key][:2].isdigit() or not item[key][3:].isdigit():
+                        return False
+                    hour, minute = map(int, item[key].split(":"))
+                    if hour > 23 or minute > 59:
+                        return False
+        return True
+
+    async def async_set_schedule(self, schedule):
+        if not self._valid_schedule(schedule):
+            raise HomeAssistantError("Ungültiger Wochenplan.")
+        async with self.save_lock:
+            await self.schedule_store.async_save(schedule)
+            self.settings["comfort_windows"] = deepcopy(schedule["days"])
+
+    async def async_import_history(self, draws):
+        """Merge well-corroborated, recorder-derived draw candidates once."""
+        if self.model_corrupt:
+            raise HomeAssistantError("Lernspeicher ist beschädigt und wird nicht überschrieben.")
+        if not isinstance(draws, list) or len(draws) > 500:
+            raise HomeAssistantError("Ungültige Recorder-Auswertung.")
+        now = dt_util.utcnow().timestamp()
+        prepared = []
+        for item in draws:
+            if not isinstance(item, dict):
+                continue
+            try:
+                stamp = float(item["start"])
+                confidence = min(90, max(50, int(item.get("confidence", 65))))
+            except (KeyError, TypeError, ValueError):
+                continue
+            if now - 14 * 86400 <= stamp <= now:
+                prepared.append((stamp, confidence))
+        if not prepared:
+            return {"imported": 0}
+        added = 0
+        async with self.save_lock:
+            existing = [d.get("start") for d in self.observer.data["draws"]
+                        if isinstance(d, dict) and d.get("start") is not None]
+            added = 0
+            for stamp, confidence in sorted(prepared):
+                if any(abs(stamp - old) < 300 for old in existing):
+                    continue
+                local = datetime.fromtimestamp(stamp, self.zone)
+                record(self.observer.data["profile"], local, stamp, confidence, None,
+                       self.settings["half_life"])
+                self.observer.data["draws"].append({"start": stamp, "duration": None,
+                                                    "direct": False, "source": "recorder"})
+                existing.append(stamp)
+                added += 1
+            if added:
+                self.observer.data["draws"] = self.observer.data["draws"][-2048:]
+                self.observer.dirty = True
+        if added:
+            await self.async_flush()
+        return {"imported": added}

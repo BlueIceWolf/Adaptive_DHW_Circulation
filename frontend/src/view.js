@@ -3,7 +3,10 @@ const DOMAIN = "adaptive_dhw_circulation";
 const TAG = "adaptive-dhw-circulation-card";
 const textPairs = {
   system:["Zirkulationsanlage","Circulation system"], title:["Kartentitel","Card title"], compact:["Kompakt","Compact"],
-  schema:["Hydraulikschema","Hydraulic diagram"], statistics:["Statistik","Statistics"], learning:["Lernübersicht","Learning models"],
+  schema:["Hydraulikschema","Hydraulic diagram"], statistics:["Statistik","Statistics"], learning:["Lernübersicht","Learning models"], schedule:["Zeitplanung","Schedule"],
+  enabled:["Aktiv","Enabled"], addWindow:["Zeitfenster hinzufügen","Add time window"],
+  scheduleHelp:["Vorgegebene Komfortzeiten je Wochentag. Über Mitternacht laufende Zeiten sind möglich.","Set comfort windows for each weekday. Windows can cross midnight."],
+  historyScan:["Recorder-Rückblick · mögliche Entnahmen erkannt","Recorder lookback · possible draws found"],historyAdded:["in das Lernprofil übernommen","added to the learning profile"],
   animation:["Fließanimation","Flow animation"], controls:["Bedienelemente","Controls"], automatic:["Automatik","Automatic"],
   manual:["Manuell","Manual"], observe:["Beobachten","Observe"], off:["Aus","Off"], request_now:["Jetzt zirkulieren","Circulate now"],
   release_now:["Pumpenlauf beenden","End pump run"], calibrate:["Kalibrierung starten","Start calibration"],
@@ -15,7 +18,7 @@ const textPairs = {
   loading:["Wird geladen …","Loading …"], retry:["Erneut laden","Retry"], unknown:["Unbekannt","Unknown"], empty:["Keine verwertbaren Daten","No usable data"],
   thermal:["Thermisch abgeleitet","Thermally inferred"], measured:["Gemessen","Measured"], unusable:["Nicht verwertbar","Unusable"],
   runModel:["Pumpenlaufzeit","Pump runtime"], coolModel:["Auskühlverhalten","Cooling"], useModel:["Nutzungszeiten","Usage times"],
-  samples:["Verwertbare Messungen","Usable samples"],updated:["Zuletzt aktualisiert","Last update"],hours:["Temperaturen · 24 Stunden","Temperatures · 24 hours"],
+  samples:["Verwertbare Messungen","Usable samples"],updated:["Zuletzt aktualisiert","Last update"],hours:["Temperaturverlauf · 14 Tage","Temperature history · 14 days"],
   runs:["Letzte Pumpenläufe","Recent pump runs"],draws:["Letzte Entnahmen","Recent draws"],heat:["Wochenprofil · Entnahmen je Viertelstunde","Weekly profile · draws per quarter hour"],
   cool:["Auskühlkurve · mittlerer Temperaturverlust (Median)","Cooling curve · median temperature loss"], start:["Beginn","Start"],
   predicted:["Prognose bis Ziel","Predicted to target"],actual:["Gemessen bis Ziel","Measured to target"],total:["Gesamtlauf","Total run"],
@@ -73,6 +76,7 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--primary-color)}.war
 .hydro .flow{stroke:var(--card-background-color);stroke-width:2;stroke-dasharray:3 12;animation:flow 1.4s linear infinite}@keyframes flow{to{stroke-dashoffset:-30}}@media(prefers-reduced-motion:reduce){.flow{animation:none!important}}
 .model{border-inline-start:3px solid #9471c3;margin:6px 0}.model small{margin-top:4px}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-size:.82rem}th,td{text-align:start;padding:4px;border-bottom:1px solid var(--divider-color)}
 .week{display:grid;grid-template-columns:2.4em repeat(96,minmax(1px,1fr));gap:0;align-items:stretch;margin:5px 0}.week i{margin:1px 0;min-height:12px}.gap{background:repeating-linear-gradient(135deg,#8885 0 2px,transparent 2px 4px)}
+.schedule{display:grid;gap:8px}.schedule-day{padding:9px;border-radius:12px;background:var(--secondary-background-color)}.schedule-day>b{display:block;margin-bottom:6px}.schedule-window{display:grid;grid-template-columns:1fr minmax(75px,1fr) auto minmax(75px,1fr) 36px;gap:6px;align-items:center;margin:5px 0}.schedule-window label{display:flex;align-items:center;gap:4px;font-size:.8rem}.schedule-window input[type=time]{width:100%;min-width:0;padding:6px;border:1px solid var(--divider-color);border-radius:8px;background:var(--card-background-color);color:inherit;font:inherit}.schedule-day>button{margin-top:5px}
 .chart svg{width:100%;height:56px}.chart{margin:4px 0}.links{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.links button,.links a{font-size:.86rem}.links a{margin-inline-start:auto}
 @container(max-width:400px){.grid,.actions{grid-template-columns:repeat(2,minmax(0,1fr))}ha-card{padding:12px}}@container(max-width:240px){.grid,.actions{grid-template-columns:1fr}}
 `;

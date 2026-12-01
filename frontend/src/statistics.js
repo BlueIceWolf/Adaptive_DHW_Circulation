@@ -29,6 +29,36 @@ function historyPlot(h,k,items,start,end,unit) {
   }
   return `<div class="chart"><b>${label(h,k)}</b> · ${low}–${high} ${escapeHtml(unit)}<svg viewBox="0 0 300 54" preserveAspectRatio="none" role="img" aria-label="${label(h,k)}"><path stroke="${k==="return"?"#528dcb":"#df923b"}" stroke-width="2" fill="none" vector-effect="non-scaling-stroke" d="${paths.join(" ")}"/></svg><small>${dateLabel(h,start)} – ${dateLabel(h,end)}</small></div>`;
 }
+function historicalDraws(series,entities,start,end) {
+  const rows=key=>series?.[entities[key]]||[];
+  const value=r=>r?.s??r?.state;
+  const numeric=r=>known(value(r))&&Number.isFinite(Number(value(r)))?Number(value(r)):null;
+  const stamp=r=>Number(r?.lu??r?.lc??Date.parse(r?.last_updated??r?.last_changed)/1000);
+  const at=(items,ts)=>{let found=null;for(const row of items){const time=stamp(row);if(time>ts)break;found=row}return found};
+  const outlet=rows("outlet"),tank=rows("tank"),ret=rows("return"),pump=rows("pump"),heat=rows("heating");
+  const found=[];
+  for(let i=1;i<outlet.length;i++){
+    const prev=outlet[i-1],cur=outlet[i],a=stamp(prev),b=stamp(cur),dt=b-a;
+    const before=numeric(prev),after=numeric(cur);
+    if(!Number.isFinite(a+b+before+after)||dt<10||dt>180||after-before<.7||(after-before)/dt*60<1.3)continue;
+    if(b<start||b>end)continue;
+    const p0=value(at(pump,a)),p1=value(at(pump,b));
+    if(p0!=="off"||p1!=="off")continue;
+    const t0=numeric(at(tank,a)),t1=numeric(at(tank,b));
+    const r0=numeric(at(ret,a)),r1=numeric(at(ret,b));
+    const heating=value(at(heat,b));
+    if(heating==="on"||heating==="true")continue; // a rising tank during charging looks similar
+    if(Number.isFinite(t0+t1)&&t1-t0>-.25)continue;
+    if(Number.isFinite(r0+r1)&&r1-r0>=.7)continue;
+    found.push({start:b,confidence:Number.isFinite(t0+t1)?80:65});
+  }
+  return found.filter((d,i)=>!i||d.start-found[i-1].start>300);
+}
+function schedulePanel(h,schedule,busy) {
+  const names=label(h,"dayNames").split(" ");
+  const rows=schedule.days.map((windows,day)=>`<section class="schedule-day"><b>${names[day]}</b>${windows.map((w,index)=>`<div class="schedule-window"><label><input type="checkbox" data-action="window-toggle-${day}-${index}" ${w.enabled!==false?"checked":""}>${label(h,"enabled")}</label><input type="time" data-day="${day}" data-index="${index}" data-field="start" value="${escapeHtml(w.start)}"><span>–</span><input type="time" data-day="${day}" data-index="${index}" data-field="end" value="${escapeHtml(w.end)}"><button data-action="window-remove-${day}-${index}" ${busy?"disabled":""}>×</button></div>`).join("")}<button data-action="window-add-${day}" ${busy?"disabled":""}>+ ${label(h,"addWindow")}</button> <button data-action="window-copyworkdays-${day}" ${busy?"disabled":""}>${label(h,"copyWorkdays")}</button> <button data-action="window-copyweekend-${day}" ${busy?"disabled":""}>${label(h,"copyWeekend")}</button></section>`).join("");
+  return `<section class="schedule"><h3>${label(h,"schedule")}</h3><p>${label(h,"scheduleHelp")}</p>${rows}</section>`;
+}
 function statsPanel(h,data,history,system,states,error) {
   const t=k=>label(h,k);
   const heading=k=>"<h3>"+t(k)+"</h3>";
@@ -38,6 +68,7 @@ function statsPanel(h,data,history,system,states,error) {
   let out=heading("hours");
   if(history) for(const k of ["tank","outlet","return"])out+=historyPlot(h,k,history.series[system.entities[k]]||[],history.start,history.end,states[k]?.attributes.unit_of_measurement||"");
   else out+=escapeHtml(error||t("loading"));
+  if(history)out+=`<p class="notice">${t("historyScan")} · ${history.candidates?.length||0} · ${history.imported?.imported??0} ${t("historyAdded")}</p>`;
   out+=heading("runs")+table(["start","predicted","actual","total","quality"],(data.runs||[]).slice(-12).reverse().map(r=>[dateLabel(h,r.started),sec(r.estimate),sec(r.to_target),sec(r.seconds),quality(r)]));
   out+=heading("draws")+table(["start","duration","quality"],(data.draws||[]).slice(-12).reverse().map(d=>[dateLabel(h,d.start),sec(d.duration),t(d.direct===true?"measured":d.direct===false?"thermal":"unknown")]));
   out+=heading("heat")+'<small>00:00　·　06:00　·　12:00　·　18:00　·　24:00</small><div class="week">';

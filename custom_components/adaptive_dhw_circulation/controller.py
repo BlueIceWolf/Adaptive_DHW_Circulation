@@ -49,6 +49,28 @@ def within_window(clock, start, end):
 
 def comfort_window(config, now):
     clock = now.strftime("%H:%M")
+    windows = config.get("comfort_windows")
+    if isinstance(windows, list) and len(windows) == 7:
+        # An overnight interval belongs to the day on which it starts.
+        today = windows[now.weekday()]
+        yesterday = windows[(now.weekday() - 1) % 7]
+        def active(items, current, *, after_midnight=False):
+            for item in (items if isinstance(items, list) else ()):
+                if not isinstance(item, dict) or not item.get("enabled", True):
+                    continue
+                start, end = item.get("start"), item.get("end")
+                if not isinstance(start, str) or not isinstance(end, str):
+                    continue
+                start, end = start[:5], end[:5]
+                if start == end:
+                    return True
+                if start < end and not after_midnight and start <= current < end:
+                    return True
+                if start > end and ((not after_midnight and current >= start)
+                                    or (after_midnight and current < end)):
+                    return True
+            return False
+        return active(today, clock) or active(yesterday, clock, after_midnight=True)
     if within_window(clock, config["comfort_start"], config["comfort_end"]):
         return True
     start, end = config.get("second_start"), config.get("second_end")

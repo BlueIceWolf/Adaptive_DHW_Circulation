@@ -5,7 +5,10 @@ const DOMAIN = "adaptive_dhw_circulation";
 const TAG = "adaptive-dhw-circulation-card";
 const textPairs = {
   system:["Zirkulationsanlage","Circulation system"], title:["Kartentitel","Card title"], compact:["Kompakt","Compact"],
-  schema:["Hydraulikschema","Hydraulic diagram"], statistics:["Statistik","Statistics"], learning:["Lernübersicht","Learning models"],
+  schema:["Hydraulikschema","Hydraulic diagram"], statistics:["Statistik","Statistics"], learning:["Lernübersicht","Learning models"], schedule:["Zeitplanung","Schedule"],
+  enabled:["Aktiv","Enabled"], addWindow:["Zeitfenster hinzufügen","Add time window"],
+  scheduleHelp:["Vorgegebene Komfortzeiten je Wochentag. Über Mitternacht laufende Zeiten sind möglich.","Set comfort windows for each weekday. Windows can cross midnight."],
+  historyScan:["Recorder-Rückblick · mögliche Entnahmen erkannt","Recorder lookback · possible draws found"],historyAdded:["in das Lernprofil übernommen","added to the learning profile"],
   animation:["Fließanimation","Flow animation"], controls:["Bedienelemente","Controls"], automatic:["Automatik","Automatic"],
   manual:["Manuell","Manual"], observe:["Beobachten","Observe"], off:["Aus","Off"], request_now:["Jetzt zirkulieren","Circulate now"],
   release_now:["Pumpenlauf beenden","End pump run"], calibrate:["Kalibrierung starten","Start calibration"],
@@ -17,7 +20,7 @@ const textPairs = {
   loading:["Wird geladen …","Loading …"], retry:["Erneut laden","Retry"], unknown:["Unbekannt","Unknown"], empty:["Keine verwertbaren Daten","No usable data"],
   thermal:["Thermisch abgeleitet","Thermally inferred"], measured:["Gemessen","Measured"], unusable:["Nicht verwertbar","Unusable"],
   runModel:["Pumpenlaufzeit","Pump runtime"], coolModel:["Auskühlverhalten","Cooling"], useModel:["Nutzungszeiten","Usage times"],
-  samples:["Verwertbare Messungen","Usable samples"],updated:["Zuletzt aktualisiert","Last update"],hours:["Temperaturen · 24 Stunden","Temperatures · 24 hours"],
+  samples:["Verwertbare Messungen","Usable samples"],updated:["Zuletzt aktualisiert","Last update"],hours:["Temperaturverlauf · 14 Tage","Temperature history · 14 days"],
   runs:["Letzte Pumpenläufe","Recent pump runs"],draws:["Letzte Entnahmen","Recent draws"],heat:["Wochenprofil · Entnahmen je Viertelstunde","Weekly profile · draws per quarter hour"],
   cool:["Auskühlkurve · mittlerer Temperaturverlust (Median)","Cooling curve · median temperature loss"], start:["Beginn","Start"],
   predicted:["Prognose bis Ziel","Predicted to target"],actual:["Gemessen bis Ziel","Measured to target"],total:["Gesamtlauf","Total run"],
@@ -75,6 +78,7 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--primary-color)}.war
 .hydro .flow{stroke:var(--card-background-color);stroke-width:2;stroke-dasharray:3 12;animation:flow 1.4s linear infinite}@keyframes flow{to{stroke-dashoffset:-30}}@media(prefers-reduced-motion:reduce){.flow{animation:none!important}}
 .model{border-inline-start:3px solid #9471c3;margin:6px 0}.model small{margin-top:4px}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-size:.82rem}th,td{text-align:start;padding:4px;border-bottom:1px solid var(--divider-color)}
 .week{display:grid;grid-template-columns:2.4em repeat(96,minmax(1px,1fr));gap:0;align-items:stretch;margin:5px 0}.week i{margin:1px 0;min-height:12px}.gap{background:repeating-linear-gradient(135deg,#8885 0 2px,transparent 2px 4px)}
+.schedule{display:grid;gap:8px}.schedule-day{padding:9px;border-radius:12px;background:var(--secondary-background-color)}.schedule-day>b{display:block;margin-bottom:6px}.schedule-window{display:grid;grid-template-columns:1fr minmax(75px,1fr) auto minmax(75px,1fr) 36px;gap:6px;align-items:center;margin:5px 0}.schedule-window label{display:flex;align-items:center;gap:4px;font-size:.8rem}.schedule-window input[type=time]{width:100%;min-width:0;padding:6px;border:1px solid var(--divider-color);border-radius:8px;background:var(--card-background-color);color:inherit;font:inherit}.schedule-day>button{margin-top:5px}
 .chart svg{width:100%;height:56px}.chart{margin:4px 0}.links{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.links button,.links a{font-size:.86rem}.links a{margin-inline-start:auto}
 @container(max-width:400px){.grid,.actions{grid-template-columns:repeat(2,minmax(0,1fr))}ha-card{padding:12px}}@container(max-width:240px){.grid,.actions{grid-template-columns:1fr}}
 `;
@@ -109,6 +113,36 @@ function historyPlot(h,k,items,start,end,unit) {
   }
   return `<div class="chart"><b>${label(h,k)}</b> · ${low}–${high} ${escapeHtml(unit)}<svg viewBox="0 0 300 54" preserveAspectRatio="none" role="img" aria-label="${label(h,k)}"><path stroke="${k==="return"?"#528dcb":"#df923b"}" stroke-width="2" fill="none" vector-effect="non-scaling-stroke" d="${paths.join(" ")}"/></svg><small>${dateLabel(h,start)} – ${dateLabel(h,end)}</small></div>`;
 }
+function historicalDraws(series,entities,start,end) {
+  const rows=key=>series?.[entities[key]]||[];
+  const value=r=>r?.s??r?.state;
+  const numeric=r=>known(value(r))&&Number.isFinite(Number(value(r)))?Number(value(r)):null;
+  const stamp=r=>Number(r?.lu??r?.lc??Date.parse(r?.last_updated??r?.last_changed)/1000);
+  const at=(items,ts)=>{let found=null;for(const row of items){const time=stamp(row);if(time>ts)break;found=row}return found};
+  const outlet=rows("outlet"),tank=rows("tank"),ret=rows("return"),pump=rows("pump"),heat=rows("heating");
+  const found=[];
+  for(let i=1;i<outlet.length;i++){
+    const prev=outlet[i-1],cur=outlet[i],a=stamp(prev),b=stamp(cur),dt=b-a;
+    const before=numeric(prev),after=numeric(cur);
+    if(!Number.isFinite(a+b+before+after)||dt<10||dt>180||after-before<.7||(after-before)/dt*60<1.3)continue;
+    if(b<start||b>end)continue;
+    const p0=value(at(pump,a)),p1=value(at(pump,b));
+    if(p0!=="off"||p1!=="off")continue;
+    const t0=numeric(at(tank,a)),t1=numeric(at(tank,b));
+    const r0=numeric(at(ret,a)),r1=numeric(at(ret,b));
+    const heating=value(at(heat,b));
+    if(heating==="on"||heating==="true")continue; // a rising tank during charging looks similar
+    if(Number.isFinite(t0+t1)&&t1-t0>-.25)continue;
+    if(Number.isFinite(r0+r1)&&r1-r0>=.7)continue;
+    found.push({start:b,confidence:Number.isFinite(t0+t1)?80:65});
+  }
+  return found.filter((d,i)=>!i||d.start-found[i-1].start>300);
+}
+function schedulePanel(h,schedule,busy) {
+  const names=label(h,"dayNames").split(" ");
+  const rows=schedule.days.map((windows,day)=>`<section class="schedule-day"><b>${names[day]}</b>${windows.map((w,index)=>`<div class="schedule-window"><label><input type="checkbox" data-action="window-toggle-${day}-${index}" ${w.enabled!==false?"checked":""}>${label(h,"enabled")}</label><input type="time" data-day="${day}" data-index="${index}" data-field="start" value="${escapeHtml(w.start)}"><span>–</span><input type="time" data-day="${day}" data-index="${index}" data-field="end" value="${escapeHtml(w.end)}"><button data-action="window-remove-${day}-${index}" ${busy?"disabled":""}>×</button></div>`).join("")}<button data-action="window-add-${day}" ${busy?"disabled":""}>+ ${label(h,"addWindow")}</button> <button data-action="window-copyworkdays-${day}" ${busy?"disabled":""}>${label(h,"copyWorkdays")}</button> <button data-action="window-copyweekend-${day}" ${busy?"disabled":""}>${label(h,"copyWeekend")}</button></section>`).join("");
+  return `<section class="schedule"><h3>${label(h,"schedule")}</h3><p>${label(h,"scheduleHelp")}</p>${rows}</section>`;
+}
 function statsPanel(h,data,history,system,states,error) {
   const t=k=>label(h,k);
   const heading=k=>"<h3>"+t(k)+"</h3>";
@@ -118,6 +152,7 @@ function statsPanel(h,data,history,system,states,error) {
   let out=heading("hours");
   if(history) for(const k of ["tank","outlet","return"])out+=historyPlot(h,k,history.series[system.entities[k]]||[],history.start,history.end,states[k]?.attributes.unit_of_measurement||"");
   else out+=escapeHtml(error||t("loading"));
+  if(history)out+=`<p class="notice">${t("historyScan")} · ${history.candidates?.length||0} · ${history.imported?.imported??0} ${t("historyAdded")}</p>`;
   out+=heading("runs")+table(["start","predicted","actual","total","quality"],(data.runs||[]).slice(-12).reverse().map(r=>[dateLabel(h,r.started),sec(r.estimate),sec(r.to_target),sec(r.seconds),quality(r)]));
   out+=heading("draws")+table(["start","duration","quality"],(data.draws||[]).slice(-12).reverse().map(d=>[dateLabel(h,d.start),sec(d.duration),t(d.direct===true?"measured":d.direct===false?"thermal":"unknown")]));
   out+=heading("heat")+'<small>00:00　·　06:00　·　12:00　·　18:00　·　24:00</small><div class="week">';
@@ -227,6 +262,13 @@ class AdaptiveCard extends HTMLElement {
     this.shadowRoot.addEventListener("click",ev=>{
       const b=ev.target.closest("button[data-action]");if(b&&!b.disabled)this.action(b.dataset.action);
     });
+    this.shadowRoot.addEventListener("change",ev=>{
+      const input=ev.target;
+      if(input.dataset.day){
+        const next=JSON.parse(JSON.stringify(this.schedule)),day=Number(input.dataset.day),index=Number(input.dataset.index);
+        next.days[day][index][input.dataset.field]=input.value;this.saveSchedule(next);
+      }else if(input.dataset.action?.startsWith("window-toggle-"))this.action(input.dataset.action);
+    });
   }
   static getConfigElement(){return document.createElement(TAG+"-editor")}
   static getStubConfig(){return {type:"custom:"+TAG}}
@@ -236,7 +278,7 @@ class AdaptiveCard extends HTMLElement {
     if(!c || (c.device!=null && typeof c.device!=="string"))throw Error("Invalid circulation device");
     this.c={compact:true,...c};this.reset();if(this.h)this.resolve();this.render();
   }
-  reset(){this.generation++;this.system=null;this.s={};this.detail=null;this.data=null;this.history=null;this.error=null;this.modelRequest=null;this.historyRequest=null;this.busy=false}
+  reset(){this.generation++;this.system=null;this.s={};this.detail=null;this.data=null;this.schedule=null;this.history=null;this.error=null;this.modelRequest=null;this.historyRequest=null;this.busy=false}
   set hass(h){
     const prev=this.h;this.h=h;if(!this.c)return;
     if(!prev||prev.entities!==h.entities||prev.devices!==h.devices||prev.connection!==h.connection){this.resolve();return}
@@ -270,17 +312,30 @@ class AdaptiveCard extends HTMLElement {
       requests.push(req.then(d=>{if(this.system?.id===key)this.data=d}).finally(()=>{if(this.modelRequest===req)this.modelRequest=null}));
     }
     if(name==="statistics"&&!this.history&&!this.historyRequest){
-      const end=Date.now()/1000,start=end-86400;
-      const ids=["tank","outlet","return"].map(k=>system.entities[k]).filter(Boolean);
+      const end=Date.now()/1000,start=end-14*86400;
+      const ids=["tank","outlet","return","pump"].map(k=>system.entities[k]).concat(system.inputs?.heating||[]).filter(Boolean);
       const req=this.historyRequest=ids.length?h.callWS({type:"history/history_during_period",start_time:new Date(start*1000).toISOString(),end_time:new Date(end*1000).toISOString(),entity_ids:ids,minimal_response:true,no_attributes:true}):Promise.resolve({});
-      requests.push(req.then(series=>{if(this.system?.id===key)this.history={series,start,end}}).finally(()=>{if(this.historyRequest===req)this.historyRequest=null}));
+      requests.push(req.then(async series=>{
+        if(this.system?.id!==key)return;
+        const candidates=historicalDraws(series,{...system.entities,heating:system.inputs?.heating},start,end);
+        this.history={series,start,end,candidates};
+        if(candidates.length){
+          try{this.history.imported=await h.callWS({type:DOMAIN+"/history/import",device:key,draws:candidates})}
+          catch(err){this.error=err.message||String(err)}
+        }
+      }).finally(()=>{if(this.historyRequest===req)this.historyRequest=null}));
+    }
+    if(name==="schedule"&&!this.schedule){
+      const req=h.callWS({type:DOMAIN+"/schedule",device:key});
+      requests.push(req.then(data=>{if(this.system?.id===key)this.schedule=data}));
     }
     const results=await Promise.allSettled(requests);
     if(this.system?.id===key){const bad=results.find(r=>r.status==="rejected");if(bad)this.error=bad.reason?.message||String(bad.reason);this.render()}
   }
   async action(k){
     if(k==="retry"){this.error=null;if(this.detail){const d=this.detail;this.detail=null;await this.details(d)}else await this.resolve();return}
-    if(["statistics","learning"].includes(k)){await this.details(k);return}
+    if(["statistics","learning","schedule"].includes(k)){await this.details(k);return}
+    if(k.startsWith("window-")){await this.editSchedule(k);return}
     if(this.busy||!this.system)return;
     const mode=["automatic","manual","observe","off"].includes(k);
     const id=this.system.entities[mode?"mode":k];
@@ -289,6 +344,26 @@ class AdaptiveCard extends HTMLElement {
     try{await this.h.callService(mode?"select":"button",mode?"select_option":"press",mode?{entity_id:id,option:k}:{entity_id:id})}
     catch(e){if(this.system?.id===key)this.error=e.message||String(e)}
     finally{if(this.system?.id===key){this.busy=false;this.render()}}
+  }
+  async editSchedule(action){
+    if(!this.schedule||this.busy)return;
+    const parts=action.split("-");const op=parts[1],day=Number(parts[2]),index=Number(parts[3]);
+    if(!Number.isInteger(day)||day<0||day>6)return;
+    const next=JSON.parse(JSON.stringify(this.schedule));next.days[day]??=[];
+    if(op==="add")next.days[day].push({start:"07:00",end:"08:00",enabled:true});
+    else if(op==="remove")next.days[day].splice(index,1);
+    else if(op==="toggle")next.days[day][index].enabled=!next.days[day][index].enabled;
+    else if(op==="copyworkdays"){for(const d of [0,1,2,3,4])if(d!==day)next.days[d]=JSON.parse(JSON.stringify(next.days[day]));}
+    else if(op==="copyweekend"){for(const d of [5,6])if(d!==day)next.days[d]=JSON.parse(JSON.stringify(next.days[day]));}
+    else return;
+    await this.saveSchedule(next);
+  }
+  async saveSchedule(next){
+    this.busy=true;this.error=null;this.render();
+    try{
+      this.schedule=await this.h.callWS({type:DOMAIN+"/schedule/save",device:this.system.id,schedule:next});
+    }catch(err){this.error=err.message||String(err)}
+    finally{this.busy=false;this.render()}
   }
   render(){
     if(!this.c||!this.h)return;
@@ -323,9 +398,9 @@ class AdaptiveCard extends HTMLElement {
         html+='<div class="actions">'+["automatic","manual","observe","off"].map(k=>b(k,this.busy||!options.includes(k),mode===k)).join("")+
           ["request_now","release_now","calibrate"].map(k=>b(k,this.busy||!active||!s[k]||s[k].state==="unavailable"||(k==="calibrate"&&this.system.profile==="dvgw"))).join("")+"</div>";
       }
-      html+='<div class="links">'+["statistics","learning"].filter(k=>c[k]!==false).map(k=>b(k,false,this.detail===k)).join("")+
+      html+='<div class="links">'+["statistics","learning","schedule"].filter(k=>c[k]!==false).map(k=>b(k,false,this.detail===k)).join("")+
         (c.controls!==false?'<a href="/config/devices/device/'+encodeURIComponent(this.system.id)+'">'+t("settings")+"</a>":"")+"</div>";
-      if(this.detail && c[this.detail]!==false)html+=this.data?(this.detail==="statistics"?statsPanel(h,this.data,this.history,this.system,s,this.error):modelPanels(h,this.data,format)):t(this.error?"unavailable":"loading");
+      if(this.detail && c[this.detail]!==false)html+=this.detail==="schedule"?(this.schedule?schedulePanel(h,this.schedule,this.busy):t(this.error?"unavailable":"loading")):this.data?(this.detail==="statistics"?statsPanel(h,this.data,this.history,this.system,s,this.error):modelPanels(h,this.data,format)):t(this.error?"unavailable":"loading");
     }
     if(this.error)html+='<p class="notice" role="alert">'+e(this.error)+" "+b("retry")+"</p>";
     this.shadowRoot.innerHTML='<style>'+cardCSS+'</style><ha-card class="'+(c.compact?"compact":"")+'">'+html+"</ha-card>";
@@ -357,7 +432,7 @@ class AdaptiveEditor extends HTMLElement {
     this.shadowRoot.innerHTML=`<style>:host{display:grid;gap:12px;padding:8px}label{display:flex;gap:8px;align-items:center}input,select{font:inherit;color:inherit;background:var(--card-background-color);padding:7px;max-width:100%;border:1px solid var(--divider-color);border-radius:8px}label.field{align-items:stretch;flex-direction:column}</style>
       <label class="field">${t("system")}<select name="device"><option value="">${list.length===1?e(list[0].name):"—"}</option>${list.map(d=>'<option value="'+e(d.id)+'" '+(c.device===d.id?"selected":"")+'>'+e(d.name)+'</option>').join("")}</select></label>
       <label class="field">${t("title")}<input name="title" value="${e(c.title)}"></label>
-      ${["compact","schema","statistics","learning","animation","controls"].map(k=>'<label><input type="checkbox" name="'+k+'" '+(c[k]!==false?"checked":"")+'>'+t(k)+'</label>').join("")}${this.error?e(this.error):""}`;
+      ${["compact","schema","statistics","learning","schedule","animation","controls"].map(k=>'<label><input type="checkbox" name="'+k+'" '+(c[k]!==false?"checked":"")+'>'+t(k)+'</label>').join("")}${this.error?e(this.error):""}`;
   }
 }
 if(!customElements.get(TAG))customElements.define(TAG,AdaptiveCard);

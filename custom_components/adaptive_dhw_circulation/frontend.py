@@ -26,6 +26,9 @@ async def async_setup_card(hass):
     await hass.http.async_register_static_paths([StaticPathConfig(URL, str(FILE), False)])
     websocket_api.async_register_command(hass, installations)
     websocket_api.async_register_command(hass, statistics)
+    websocket_api.async_register_command(hass, schedule)
+    websocket_api.async_register_command(hass, save_schedule)
+    websocket_api.async_register_command(hass, import_history)
     resources = hass.data[LOVELACE_DATA].resources
     if isinstance(resources, ResourceStorageCollection):
         version = await hass.async_add_executor_job(lambda: sha256(FILE.read_bytes()).hexdigest()[:16])
@@ -56,8 +59,13 @@ def visible_systems(hass, user):
             and user.permissions.check_entity(row.entity_id, POLICY_READ)
         }
         if entities:
+            inputs = {key: entity_id for key, entity_id in entry.runtime_data.settings.items()
+                      if key in {"heating", "flow", "power", "presence"}
+                      and isinstance(entity_id, str)
+                      and user.permissions.check_entity(entity_id, POLICY_READ)}
             yield entry, {"id": device.id, "name": device.name_by_user or entry.title,
                           "entities": entities, "profile": entry.runtime_data.settings["temperature_profile"],
+                          "inputs": inputs,
                           "standalone": entry.runtime_data.settings["control_type"] == "standalone"}
 
 
@@ -87,6 +95,57 @@ def statistics(hass, connection, msg):
             result["profile"] = [None if not c else [c["observations"], c["events"], c["updated"]]
                                  for c in model["profile"]]
             result["draws"] = [{k: d.get(k) for k in ("start", "duration", "direct")} for d in model["draws"]]
+        connection.send_result(msg["id"], result)
+        return
+    connection.send_error(msg["id"], "not_found", "Device unavailable")
+
+
+@websocket_api.websocket_command({vol.Required("type"): DOMAIN + "/schedule",
+                                  vol.Required("device"): str})
+@callback
+def schedule(hass, connection, msg):
+    for entry, row in visible_systems(hass, connection.user):
+        if row["id"] == msg["device"]:
+            coordinator = entry.runtime_data
+            data = {"version": 1, "days": coordinator.settings.get("comfort_windows")}
+            if not coordinator._valid_schedule(data):
+                data = {"version": 1, "days": [[] for _ in range(7)]}
+            connection.send_result(msg["id"], data)
+            return
+    connection.send_error(msg["id"], "not_found", "Device unavailable")
+
+
+@websocket_api.websocket_command({vol.Required("type"): DOMAIN + "/schedule/save",
+                                  vol.Required("device"): str,
+                                  vol.Required("schedule"): dict})
+@websocket_api.async_response
+async def save_schedule(hass, connection, msg):
+    for entry, row in visible_systems(hass, connection.user):
+        if row["id"] != msg["device"]:
+            continue
+        try:
+            await entry.runtime_data.async_set_schedule(msg["schedule"])
+        except Exception as err:
+            connection.send_error(msg["id"], "invalid_format", str(err))
+            return
+        connection.send_result(msg["id"], msg["schedule"])
+        return
+    connection.send_error(msg["id"], "not_found", "Device unavailable")
+
+
+@websocket_api.websocket_command({vol.Required("type"): DOMAIN + "/history/import",
+                                  vol.Required("device"): str,
+                                  vol.Required("draws"): list})
+@websocket_api.async_response
+async def import_history(hass, connection, msg):
+    for entry, row in visible_systems(hass, connection.user):
+        if row["id"] != msg["device"]:
+            continue
+        try:
+            result = await entry.runtime_data.async_import_history(msg["draws"])
+        except Exception as err:
+            connection.send_error(msg["id"], "invalid_format", str(err))
+            return
         connection.send_result(msg["id"], result)
         return
     connection.send_error(msg["id"], "not_found", "Device unavailable")

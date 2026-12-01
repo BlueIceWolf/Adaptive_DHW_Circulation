@@ -20,7 +20,7 @@ sys.modules[PACKAGE] = namespace
 
 from custom_components.adaptive_dhw_circulation.const import DEFAULTS
 from custom_components.adaptive_dhw_circulation.controller import (
-    PumpControl, automatic_trigger, comfort_target, control_ready, monitoring_limits, start_block,
+    PumpControl, automatic_trigger, comfort_target, comfort_window, control_ready, monitoring_limits, start_block,
     restore_mode, temperature_advice,
 )
 from custom_components.adaptive_dhw_circulation.learning import predict, record, week_index
@@ -40,6 +40,18 @@ class ObserverTests(unittest.TestCase):
         inputs = dict(tank=61, return_temp=34, outlet=60, flow=0, heating=False, pump=False)
         return self.observer.update(Reading(**{**inputs, **values}),
                                     START + timedelta(seconds=offset))
+
+    def test_schedule_supports_weekdays_multiple_windows_and_overnight(self):
+        config = {**DEFAULTS, "comfort_windows": [
+            [{"start": "05:30", "end": "07:30", "enabled": True},
+             {"start": "23:00", "end": "02:00", "enabled": True}],
+            [{"start": "08:00", "end": "09:00", "enabled": True}],
+            [], [], [], [], [],
+        ]}
+        self.assertTrue(comfort_window(config, datetime(2026, 1, 5, 6, 0, tzinfo=timezone.utc)))
+        self.assertTrue(comfort_window(config, datetime(2026, 1, 6, 1, 0, tzinfo=timezone.utc)))
+        self.assertTrue(comfort_window(config, datetime(2026, 1, 6, 8, 30, tzinfo=timezone.utc)))
+        self.assertFalse(comfort_window(config, datetime(2026, 1, 6, 6, 0, tzinfo=timezone.utc)))
 
     def test_cold_loop_learns_a_clean_run(self):
         self.sample(0)

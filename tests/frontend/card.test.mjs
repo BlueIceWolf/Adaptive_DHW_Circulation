@@ -28,5 +28,26 @@ test("isolates installations, handles absent sensors and ignores unrelated state
 });
 test("no implicit selection with two systems, statistics load on demand",async()=>{
  const {c,calls}=setup();await new Promise(setImmediate);await c.details("learning");assert.equal(calls.length,2);
- await c.details("statistics");assert.equal(calls.length,2);c.setConfig({});await new Promise(setImmediate);assert.equal(c.system,null);
+ await c.details("statistics");assert.equal(calls.length,3);assert.equal(calls[2].entity_ids[0],"binary_sensor.b");c.setConfig({});await new Promise(setImmediate);assert.equal(c.system,null);
+});
+test("schedule editor loads windows and persists changes through the integration",async()=>{
+ const {c,h,calls}=setup(),schedule={version:1,days:[[{start:"05:30",end:"07:00",enabled:true}],[],[],[],[],[],[]]};
+ const base=h.callWS;h.callWS=async msg=>{calls.push(msg);if(msg.type.endsWith("/schedule"))return schedule;if(msg.type.endsWith("/schedule/save"))return msg.schedule;return base(msg)};
+ await new Promise(setImmediate);await c.details("schedule");assert.match(c.shadowRoot.innerHTML,/05:30/);
+ await c.editSchedule("window-add-0");assert.equal(c.schedule.days[0].length,2);assert.ok(calls.some(x=>x.type.endsWith("/schedule/save")));
+});
+test("14 day recorder scan compares outlet rise with pump, tank and charge state",async()=>{
+ const {c,h,calls}=setup(),entities={tank:"sensor.tank",outlet:"sensor.outlet",return:"sensor.return",pump:"binary_sensor.pump"};
+ c.system={id:"b",entities,inputs:{heating:"binary_sensor.heating"}};
+ const end=Date.now()/1000,previous=end-61;
+ const series={
+  "sensor.outlet":[{s:"40",lu:previous},{s:"42",lu:end}],
+  "sensor.tank":[{s:"60",lu:previous},{s:"58",lu:end}],
+  "sensor.return":[{s:"30",lu:previous},{s:"29",lu:end}],
+  "binary_sensor.pump":[{s:"off",lu:previous},{s:"off",lu:end}],
+  "binary_sensor.heating":[{s:"off",lu:previous},{s:"off",lu:end}],
+ };
+ h.callWS=async msg=>{calls.push(msg);if(msg.type.endsWith("/statistics"))return {runs:[],draws:[],profile:[],cooling:{points:{}}};if(msg.type==="history/history_during_period")return series;if(msg.type.endsWith("/history/import"))return {imported:1};return {}};
+ await c.details("statistics");assert.equal(c.history.candidates.length,1);assert.equal(c.history.imported.imported,1);
+ const request=calls.find(x=>x.type==="history/history_during_period");assert.ok(Date.parse(request.end_time)-Date.parse(request.start_time)>=13*86400000);
 });
