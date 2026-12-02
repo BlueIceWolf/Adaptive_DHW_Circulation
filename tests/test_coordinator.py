@@ -143,6 +143,17 @@ class CoordinatorTests(unittest.TestCase):
         self.assertEqual(self.learned["version"], 1)
 
     @run_with_immediate_switch_mock
+    async def test_recorder_flow_import_is_direct_and_deduplicated(self):
+        c = await self.boot()
+        stamp = START.timestamp() - 3600
+        first = await c.async_import_history([{"start": stamp, "confidence": 100, "source": "flow"}])
+        second = await c.async_import_history([{"start": stamp + 20, "confidence": 100, "source": "flow"}])
+        self.assertEqual(first["imported"], 1)
+        self.assertTrue(c.observer.data["draws"][-1]["direct"])
+        self.assertEqual(second["imported"], 0)
+        self.assertEqual(second["duplicate"], 1)
+
+    @run_with_immediate_switch_mock
     async def test_supplementary_leaves_external_run_alone(self):
         self.entry.data["control_type"] = "supplementary"
         self.state.state = "on"

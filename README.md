@@ -34,7 +34,7 @@ Im eigenständigen DVGW-Profil fordert Automatik **durchgehenden Pumpenbetrieb**
 
 Im Repository ist kein konkreter Pumpenaktor mit geprüftem Verhalten bei Verbindungsverlust und Netzwiederkehr hinterlegt. Für erforderlichen Dauerbetrieb kommen beispielsweise ein geeigneter autonomer Pumpenregler oder eine fachgerecht ausgelegte Vorrangschaltung infrage. Ein vom HA unabhängiger Zeitplan eignet sich nur, wenn er das geforderte Betriebsprofil tatsächlich einhält. Eine zeitgesteuerte Abschaltung allein stellt keine Grundzirkulation sicher. Vor Ort prüfen: HA anhalten, Netzwerkverbindung trennen, Spannungsversorgung wiederherstellen und den tatsächlichen Pumpenlauf separat kontrollieren. Bei Stromausfall benötigt auch eine lokale Regelung eine verfügbare Energieversorgung.
 
-## Dashboard-Karte ab 0.9.0
+## Dashboard-Karte ab 0.9.1
 
 ![Adaptive DHW Circulation Card mit Beispieldaten](docs/card.png)
 
@@ -45,7 +45,7 @@ Im Repository ist kein konkreter Pumpenaktor mit geprüftem Verhalten bei Verbin
 
 ![Grafischer Karteneditor im dunklen Theme](docs/editor.png)
 
-Die Abbildungen zeigen die ausgelieferte Karte im Browser mit simulierten Messwerten. Die aktuelle Pumpenrückmeldung steuert das Fließbild. Die Rohrfarben folgen der gemessenen Temperatur. **Statistik** lädt beim Öffnen bis zu 14 Tage aus der HA-Historie sowie die gespeicherten Läufe, Entnahmen und Lernwerte. Erkannte historische Hinweise werden nur dann importiert, wenn die Austrittstemperatur bei ausgeschalteter Pumpe ansteigt und die Rücklauf-/Speichertemperaturen keinen Hinweis auf einen Ladezyklus geben. Sie werden als thermisch abgeleitet gespeichert und durch den Zeitraum dedupliziert. Grau schraffierte Viertelstunden haben keine Beobachtung. Prognosen beziehen sich auf die Zeit bis zum Rücklaufziel. Der Gesamtlauf kann länger dauern. Zeitangaben für ältere Auskühlkurven können fehlen.
+Die Abbildungen zeigen die ausgelieferte Karte im Browser mit simulierten Messwerten. Die aktuelle Pumpenrückmeldung steuert das Fließbild. Die Rohrfarben folgen der gemessenen Temperatur. **Statistik** lädt beim Öffnen bis zu 14 Tage Recorder-Verlauf für die tatsächlich ausgewählten Speicher-, Austritts-, Rücklauf-, Pumpen- und Heizsignale. Dadurch können auch ältere Recorder-Einträge der Quellsensoren genutzt werden, selbst wenn die Integrationssensoren erst kürzer existieren. Entnahmen werden aus einem Durchflussbeginn oder aus einem deutlichen Austrittsanstieg bei bestätigtem Pumpenstillstand abgeleitet. Ladephasen werden über Heizstatus und Speicherverlauf ausgeschlossen. Temperaturereignisse dürfen bis zu zehn Minuten auseinanderliegen; bekannte Durchflussereignisse werden direkt gespeichert. Bereits bekannte Ereignisse werden dedupliziert und die Statistik zeigt die Zahl der neu übernommenen sowie der bereits bekannten Treffer. Grau schraffierte Viertelstunden haben keine Beobachtung. Prognosen beziehen sich auf die Zeit bis zum Rücklaufziel. Der Gesamtlauf kann länger dauern. Zeitangaben für ältere Auskühlkurven können fehlen.
 
 ### Manuelle Ressource und minimales YAML
 
@@ -54,7 +54,7 @@ Bei YAML-verwalteten Ressourcen unter `lovelace.resources` eintragen. Bei einer 
 ```yaml
 lovelace:
   resources:
-    - url: /adaptive_dhw_circulation/adaptive-dhw-circulation-card.js?v=0.9.0
+    - url: /adaptive_dhw_circulation/adaptive-dhw-circulation-card.js?v=0.9.1
       type: module
 ```
 

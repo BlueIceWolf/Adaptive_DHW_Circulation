@@ -576,11 +576,14 @@ class CirculationCoordinator(DataUpdateCoordinator):
                 continue
             try:
                 stamp = float(item["start"])
-                confidence = min(90, max(50, int(item.get("confidence", 65))))
+                confidence = min(100, max(50, int(item.get("confidence", 65))))
+                source = item.get("source", "thermal")
+                if source not in {"thermal", "flow"}:
+                    source = "thermal"
             except (KeyError, TypeError, ValueError):
                 continue
             if now - 14 * 86400 <= stamp <= now:
-                prepared.append((stamp, confidence))
+                prepared.append((stamp, confidence, source))
         if not prepared:
             return {"imported": 0}
         added = 0
@@ -588,14 +591,15 @@ class CirculationCoordinator(DataUpdateCoordinator):
             existing = [d.get("start") for d in self.observer.data["draws"]
                         if isinstance(d, dict) and d.get("start") is not None]
             added = 0
-            for stamp, confidence in sorted(prepared):
+            for stamp, confidence, source in sorted(prepared):
                 if any(abs(stamp - old) < 300 for old in existing):
                     continue
                 local = datetime.fromtimestamp(stamp, self.zone)
                 record(self.observer.data["profile"], local, stamp, confidence, None,
                        self.settings["half_life"])
                 self.observer.data["draws"].append({"start": stamp, "duration": None,
-                                                    "direct": False, "source": "recorder"})
+                                                    "direct": source == "flow",
+                                                    "source": "recorder_flow" if source == "flow" else "recorder_thermal"})
                 existing.append(stamp)
                 added += 1
             if added:
@@ -603,4 +607,4 @@ class CirculationCoordinator(DataUpdateCoordinator):
                 self.observer.dirty = True
         if added:
             await self.async_flush()
-        return {"imported": added}
+        return {"imported": added, "duplicate": len(prepared) - added}

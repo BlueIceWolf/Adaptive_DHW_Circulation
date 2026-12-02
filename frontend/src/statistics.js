@@ -29,30 +29,55 @@ function historyPlot(h,k,items,start,end,unit) {
   }
   return `<div class="chart"><b>${label(h,k)}</b> · ${low}–${high} ${escapeHtml(unit)}<svg viewBox="0 0 300 54" preserveAspectRatio="none" role="img" aria-label="${label(h,k)}"><path stroke="${k==="return"?"#528dcb":"#df923b"}" stroke-width="2" fill="none" vector-effect="non-scaling-stroke" d="${paths.join(" ")}"/></svg><small>${dateLabel(h,start)} – ${dateLabel(h,end)}</small></div>`;
 }
-function historicalDraws(series,entities,start,end) {
+function historicalDraws(series,entities,start,end,system,h) {
   const rows=key=>series?.[entities[key]]||[];
   const value=r=>r?.s??r?.state;
-  const numeric=r=>known(value(r))&&Number.isFinite(Number(value(r)))?Number(value(r)):null;
   const stamp=r=>Number(r?.lu??r?.lc??Date.parse(r?.last_updated??r?.last_changed)/1000);
   const at=(items,ts)=>{let found=null;for(const row of items){const time=stamp(row);if(time>ts)break;found=row}return found};
-  const outlet=rows("outlet"),tank=rows("tank"),ret=rows("return"),pump=rows("pump"),heat=rows("heating");
+  const numeric=(r,key)=>{
+    if(!known(value(r)))return null;
+    let n=Number(value(r));if(!Number.isFinite(n))return null;
+    const unit=h.states?.[entities[key]]?.attributes?.unit_of_measurement;
+    if(unit==="°F")n=(n-32)*5/9;else if(unit==="K")n-=273.15;
+    if(key==="flow"){
+      if(["L/h","l/h"].includes(unit))n/=60;
+      else if(unit==="m³/h")n=n*1000/60;
+    }
+    return n;
+  };
+  const outlet=rows("outlet"),tank=rows("tank"),ret=rows("return"),pump=rows("pump"),heat=rows("heating"),flow=rows("flow");
   const found=[];
+  const threshold=Number(system.flow_threshold)||.4;
+  for(let i=1;i<flow.length;i++){
+    const a=numeric(flow[i-1],"flow"),b=numeric(flow[i],"flow"),ts=stamp(flow[i]);
+    if(a!==null&&b!==null&&a<threshold&&b>=threshold&&ts>=start&&ts<=end)
+      found.push({start:ts,confidence:100,source:"flow"});
+  }
   for(let i=1;i<outlet.length;i++){
     const prev=outlet[i-1],cur=outlet[i],a=stamp(prev),b=stamp(cur),dt=b-a;
-    const before=numeric(prev),after=numeric(cur);
-    if(!Number.isFinite(a+b+before+after)||dt<10||dt>180||after-before<.7||(after-before)/dt*60<1.3)continue;
+    const before=numeric(prev,"outlet"),after=numeric(cur,"outlet");
+    if(!Number.isFinite(a+b+before+after)||dt<10||dt>600||after-before<1||(after-before)/dt*60<.25)continue;
     if(b<start||b>end)continue;
     const p0=value(at(pump,a)),p1=value(at(pump,b));
     if(p0!=="off"||p1!=="off")continue;
-    const t0=numeric(at(tank,a)),t1=numeric(at(tank,b));
-    const r0=numeric(at(ret,a)),r1=numeric(at(ret,b));
+    if(pump.some(row=>stamp(row)>a&&stamp(row)<=b&&value(row)!=="off"))continue;
+    const t0=numeric(at(tank,a),"tank"),t1=numeric(at(tank,b),"tank");
+    const r0=numeric(at(ret,a),"return"),r1=numeric(at(ret,b),"return");
     const heating=value(at(heat,b));
-    if(heating==="on"||heating==="true")continue; // a rising tank during charging looks similar
-    if(Number.isFinite(t0+t1)&&t1-t0>-.25)continue;
-    if(Number.isFinite(r0+r1)&&r1-r0>=.7)continue;
-    found.push({start:b,confidence:Number.isFinite(t0+t1)?80:65});
+    const heatingOn=heating==="on"||heating==="true"||heat.some(row=>stamp(row)>a&&stamp(row)<=b&&(value(row)==="on"||value(row)==="true"));
+    if(heatingOn)continue;
+    if(t0!==null&&t1!==null&&t1-t0>.3)continue;
+    if(heating!=="off"&&heating!=="false"&&(t0===null||t1===null||t1-t0>-.25))continue;
+    if(r0!==null&&r1!==null&&r1-r0>=.7)continue;
+    found.push({start:b,confidence:t0!==null&&t1!==null&&t1-t0<=-.25?85:70,source:"thermal"});
   }
-  return found.filter((d,i)=>!i||d.start-found[i-1].start>300);
+  const unique=[];
+  for(const draw of found.sort((a,b)=>a.start-b.start)){
+    const prior=unique.at(-1);
+    if(prior&&draw.start-prior.start<=300){if(draw.confidence>prior.confidence)unique[unique.length-1]=draw;continue;}
+    unique.push(draw);
+  }
+  return unique;
 }
 function schedulePanel(h,schedule,busy) {
   const names=label(h,"dayNames").split(" ");
@@ -66,9 +91,9 @@ function statsPanel(h,data,history,system,states,error) {
   const sec=n=>Number.isFinite(n)?n+" s":"—";
   const quality=r=>t(!r.usable?"unusable":r.inferred===true?"thermal":r.inferred===false?"measured":"unknown");
   let out=heading("hours");
-  if(history) for(const k of ["tank","outlet","return"])out+=historyPlot(h,k,history.series[system.entities[k]]||[],history.start,history.end,states[k]?.attributes.unit_of_measurement||"");
+  if(history) for(const k of ["tank","outlet","return"])out+=historyPlot(h,k,history.series[history.entities?.[k]||system.entities[k]]||[],history.start,history.end,h.states?.[history.entities?.[k]]?.attributes?.unit_of_measurement||states[k]?.attributes.unit_of_measurement||"");
   else out+=escapeHtml(error||t("loading"));
-  if(history)out+=`<p class="notice">${t("historyScan")} · ${history.candidates?.length||0} · ${history.imported?.imported??0} ${t("historyAdded")}</p>`;
+  if(history)out+=`<p class="notice">${t("historyScan")} · ${history.candidates?.length||0} · ${history.imported?.imported??0} ${t("historyAdded")}${history.imported?.duplicate?` · ${history.imported.duplicate} ${t("historyAlready")}`:""}</p>`;
   out+=heading("runs")+table(["start","predicted","actual","total","quality"],(data.runs||[]).slice(-12).reverse().map(r=>[dateLabel(h,r.started),sec(r.estimate),sec(r.to_target),sec(r.seconds),quality(r)]));
   out+=heading("draws")+table(["start","duration","quality"],(data.draws||[]).slice(-12).reverse().map(d=>[dateLabel(h,d.start),sec(d.duration),t(d.direct===true?"measured":d.direct===false?"thermal":"unknown")]));
   out+=heading("heat")+'<small>00:00　·　06:00　·　12:00　·　18:00　·　24:00</small><div class="week">';

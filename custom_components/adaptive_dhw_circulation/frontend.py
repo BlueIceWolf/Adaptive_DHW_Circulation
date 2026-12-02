@@ -59,13 +59,18 @@ def visible_systems(hass, user):
             and user.permissions.check_entity(row.entity_id, POLICY_READ)
         }
         if entities:
-            inputs = {key: entity_id for key, entity_id in entry.runtime_data.settings.items()
-                      if key in {"heating", "flow", "power", "presence"}
+            settings = entry.runtime_data.settings
+            inputs = {key: entity_id for key, entity_id in settings.items()
+                      if key in {"tank", "outlet", "return", "heating", "flow", "power", "presence"}
                       and isinstance(entity_id, str)
                       and user.permissions.check_entity(entity_id, POLICY_READ)}
+            pump_input = settings.get("pump_feedback") or settings.get("pump")
+            if isinstance(pump_input, str) and user.permissions.check_entity(pump_input, POLICY_READ):
+                inputs["pump"] = pump_input
             yield entry, {"id": device.id, "name": device.name_by_user or entry.title,
                           "entities": entities, "profile": entry.runtime_data.settings["temperature_profile"],
                           "inputs": inputs,
+                          "flow_threshold": settings.get("flow_threshold", 0.4),
                           "standalone": entry.runtime_data.settings["control_type"] == "standalone"}
 
 

@@ -6,7 +6,7 @@ const textPairs = {
   schema:["Hydraulikschema","Hydraulic diagram"], statistics:["Statistik","Statistics"], learning:["Lernübersicht","Learning models"], schedule:["Zeitplanung","Schedule"],
   enabled:["Aktiv","Enabled"], addWindow:["Zeitfenster hinzufügen","Add time window"],
   scheduleHelp:["Vorgegebene Komfortzeiten je Wochentag. Über Mitternacht laufende Zeiten sind möglich.","Set comfort windows for each weekday. Windows can cross midnight."],
-  historyScan:["Recorder-Rückblick · mögliche Entnahmen erkannt","Recorder lookback · possible draws found"],historyAdded:["in das Lernprofil übernommen","added to the learning profile"],
+  historyScan:["Recorder-Rückblick · mögliche Entnahmen erkannt","Recorder lookback · possible draws found"],historyAdded:["neu ins Lernprofil übernommen","newly added to the learning profile"],historyAlready:["bereits bekannt","already present"],
   animation:["Fließanimation","Flow animation"], controls:["Bedienelemente","Controls"], automatic:["Automatik","Automatic"],
   manual:["Manuell","Manual"], observe:["Beobachten","Observe"], off:["Aus","Off"], request_now:["Jetzt zirkulieren","Circulate now"],
   release_now:["Pumpenlauf beenden","End pump run"], calibrate:["Kalibrierung starten","Start calibration"],

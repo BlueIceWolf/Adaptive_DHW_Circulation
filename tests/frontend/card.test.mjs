@@ -36,18 +36,18 @@ test("schedule editor loads windows and persists changes through the integration
  await new Promise(setImmediate);await c.details("schedule");assert.match(c.shadowRoot.innerHTML,/05:30/);
  await c.editSchedule("window-add-0");assert.equal(c.schedule.days[0].length,2);assert.ok(calls.some(x=>x.type.endsWith("/schedule/save")));
 });
-test("14 day recorder scan compares outlet rise with pump, tank and charge state",async()=>{
+test("14 day recorder scan uses configured source sensors and compares pump, tank and charge state",async()=>{
  const {c,h,calls}=setup(),entities={tank:"sensor.tank",outlet:"sensor.outlet",return:"sensor.return",pump:"binary_sensor.pump"};
- c.system={id:"b",entities,inputs:{heating:"binary_sensor.heating"}};
+ c.system={id:"b",entities,inputs:{tank:"sensor.real_tank",outlet:"sensor.real_outlet",return:"sensor.real_return",pump:"switch.real_pump",heating:"binary_sensor.heating"},flow_threshold:.4};
  const end=Date.now()/1000,previous=end-61;
  const series={
-  "sensor.outlet":[{s:"40",lu:previous},{s:"42",lu:end}],
-  "sensor.tank":[{s:"60",lu:previous},{s:"58",lu:end}],
-  "sensor.return":[{s:"30",lu:previous},{s:"29",lu:end}],
-  "binary_sensor.pump":[{s:"off",lu:previous},{s:"off",lu:end}],
+  "sensor.real_outlet":[{s:"40",lu:previous},{s:"42",lu:end}],
+  "sensor.real_tank":[{s:"60",lu:previous},{s:"58",lu:end}],
+  "sensor.real_return":[{s:"30",lu:previous},{s:"29",lu:end}],
+  "switch.real_pump":[{s:"off",lu:previous},{s:"off",lu:end}],
   "binary_sensor.heating":[{s:"off",lu:previous},{s:"off",lu:end}],
  };
  h.callWS=async msg=>{calls.push(msg);if(msg.type.endsWith("/statistics"))return {runs:[],draws:[],profile:[],cooling:{points:{}}};if(msg.type==="history/history_during_period")return series;if(msg.type.endsWith("/history/import"))return {imported:1};return {}};
  await c.details("statistics");assert.equal(c.history.candidates.length,1);assert.equal(c.history.imported.imported,1);
- const request=calls.find(x=>x.type==="history/history_during_period");assert.ok(Date.parse(request.end_time)-Date.parse(request.start_time)>=13*86400000);
+ const request=calls.find(x=>x.type==="history/history_during_period");assert.ok(Date.parse(request.end_time)-Date.parse(request.start_time)>=13*86400000);assert.ok(request.entity_ids.includes("sensor.real_outlet"));
 });

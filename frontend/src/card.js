@@ -142,12 +142,13 @@ class AdaptiveCard extends HTMLElement {
     }
     if(name==="statistics"&&!this.history&&!this.historyRequest){
       const end=Date.now()/1000,start=end-14*86400;
-      const ids=["tank","outlet","return","pump"].map(k=>system.entities[k]).concat(system.inputs?.heating||[]).filter(Boolean);
+      const historyEntities={...system.entities,...(system.inputs||{})};
+      const ids=["tank","outlet","return","pump","heating","flow"].map(k=>historyEntities[k]).filter(Boolean);
       const req=this.historyRequest=ids.length?h.callWS({type:"history/history_during_period",start_time:new Date(start*1000).toISOString(),end_time:new Date(end*1000).toISOString(),entity_ids:ids,minimal_response:true,no_attributes:true}):Promise.resolve({});
       requests.push(req.then(async series=>{
         if(this.system?.id!==key)return;
-        const candidates=historicalDraws(series,{...system.entities,heating:system.inputs?.heating},start,end);
-        this.history={series,start,end,candidates};
+        const candidates=historicalDraws(series,historyEntities,start,end,system,h);
+        this.history={series,start,end,candidates,entities:historyEntities};
         if(candidates.length){
           try{this.history.imported=await h.callWS({type:DOMAIN+"/history/import",device:key,draws:candidates})}
           catch(err){this.error=err.message||String(err)}
